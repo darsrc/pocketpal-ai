@@ -182,6 +182,11 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
           uname -m
 
+      # Exercise the real Xcode lipo commands on an ARM64 object before
+      # spending time compiling the app; also verify negative cases.
+      - name: Self-test IPA verification on selected Xcode
+        run: bash scripts/verify-searxng-ios.sh --self-test
+
       - name: Install CocoaPods dependencies
         run: |
           cd ios
@@ -193,10 +198,13 @@ jobs:
           xcrun -sdk iphoneos metal -v || xcodebuild -downloadComponent MetalToolchain
 
       - name: Build iOS Release
+        id: compile
         shell: bash
         run: |
           set -uo pipefail
-          cd ios
+          # Capture the compiler and tee statuses before any other command.
+          set +e
+          cd ios || exit 1
           xcodebuild \
             -workspace PocketPal.xcworkspace \
             -scheme PocketPal \
@@ -210,7 +218,13 @@ jobs:
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=NO \
             2>&1 | tee ../ios-build.log
-          EXIT_CODE=${PIPESTATUS[0]}
+          BUILD_STATUS=("${PIPESTATUS[@]}")
+          set -e
+          EXIT_CODE=${BUILD_STATUS[0]}
+          if [ "${BUILD_STATUS[1]}" -ne 0 ]; then
+            echo '::error::Could not write iOS build log'
+            exit 1
+          fi
           if [ $EXIT_CODE -ne 0 ]; then
             echo "::error::iOS build failed (exit $EXIT_CODE)"
             echo "::group::Error context"
@@ -220,15 +234,7 @@ jobs:
           fi
 
       - name: Verify device architecture and SearXNG bundle
-        run: |
-          set -euo pipefail
-          APP=ios/build/Build/Products/Release-iphoneos/PocketPal.app
-          xcrun lipo -verify_arch arm64 "$APP/PocketPal"
-          test "$(xcrun lipo -archs "$APP/PocketPal")" = arm64
-          test -s "$APP/main.jsbundle"
-          grep -aFq 'searxng-base-url' "$APP/main.jsbundle"
-          grep -aFq 'searxng-test' "$APP/main.jsbundle"
-          echo "Verified ARM64 device executable and SearXNG settings markers"
+        run: bash scripts/verify-searxng-ios.sh ios/build/Build/Products/Release-iphoneos/PocketPal.app
 
       - name: Verify iOS payload
         run: scripts/verify-ios-payload.sh ios/build/Build/Products/Release-iphoneos/PocketPal.app --require-marker
@@ -259,6 +265,23 @@ jobs:
             PocketPal-Source.ipa.sha256
             PocketPal-Source.commit.txt
           if-no-files-found: error
+
+      # Preserve the compiled app for diagnostics if a later gate fails.
+      # Never publish it as the verified, installable IPA.
+      - name: Archive compiled app for failure diagnostics
+        if: failure() && steps.compile.outcome == 'success'
+        run: |
+          set -euo pipefail
+          tar -czf unverified-app.tar.gz -C ios/build/Build/Products/Release-iphoneos PocketPal.app
+
+      - name: Upload diagnostic app archive
+        if: failure() && steps.compile.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unverified-app-diagnostics
+          path: unverified-app.tar.gz
+          retention-days: 3
+          if-no-files-found: ignore
 
       - name: Upload build log
         if: always()
