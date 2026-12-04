@@ -7,6 +7,12 @@ class MockSearchProviderStore {
   activeProviderId: SearchProviderId = 'brave';
   resultCount = 5;
   hasConsentedToSearch = false;
+  searxngConfig = {baseUrl: '', readerUrl: ''};
+
+  async setSearxngConfig(config: {baseUrl: string; readerUrl: string}, auth: string) {
+    this.searxngConfig = config;
+    await this.setKey('searxng', auth);
+  }
 
   private keys: Partial<Record<SearchProviderId, string>> = {};
 
@@ -61,6 +67,9 @@ class MockSearchProviderStore {
   }
 
   get isProviderConfigured(): boolean {
+    if (this.activeProviderId === 'searxng') {
+      return !!this.searxngConfig.baseUrl;
+    }
     return (
       this.isKeyOptional(this.activeProviderId) ||
       this.hasKey(this.activeProviderId)

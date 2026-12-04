@@ -57,6 +57,7 @@ describe('SearchProviderStore', () => {
         'activeProviderId',
         'resultCount',
         'hasConsentedToSearch',
+        'searxngConfig',
       ]);
       expect(config.properties).not.toContain('keys');
       expect(JSON.stringify(config.properties)).not.toMatch(/key/i);
@@ -207,7 +208,7 @@ describe('SearchProviderStore', () => {
 
     it('keeps keyed providers requiring a key', () => {
       for (const {id, requiresKey} of SEARCH_PROVIDERS) {
-        if (id !== 'you') {
+        if (id !== 'you' && id !== 'searxng') {
           expect(requiresKey).not.toBe(false);
         }
       }

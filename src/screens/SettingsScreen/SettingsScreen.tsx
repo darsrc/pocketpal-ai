@@ -49,6 +49,7 @@ import {
 import {AuthSheet} from '../../components/PalsHub';
 import {AccountCard} from './AccountCard';
 import {LocalApiServerCard} from './LocalApiServerCard';
+import {SearxngSettings} from './SearxngSettings';
 import {PurchasesCard} from './PurchasesCard';
 
 import {useTheme} from '../../hooks';
@@ -1468,8 +1469,11 @@ export const SettingsScreen: React.FC = observer(() => {
                   </View>
                 </View>
 
-                {/* Per-provider BYOK key entry */}
+                {/* SearXNG has a server address rather than a required API key. */}
                 <Divider style={styles.divider} />
+                {activeSearchProviderId === 'searxng' ? (
+                  <SearxngSettings />
+                ) : (
                 <View style={styles.switchContainer}>
                   <View style={styles.textContainer}>
                     <Text variant="titleMedium" style={styles.textLabel}>
@@ -1513,6 +1517,8 @@ export const SettingsScreen: React.FC = observer(() => {
                       : l10n.settings.internetSearch.setKeyButton}
                   </Button>
                 </View>
+
+                )}
 
                 {/* Result-count control */}
                 <Divider style={styles.divider} />

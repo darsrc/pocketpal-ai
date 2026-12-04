@@ -37,7 +37,11 @@ function createSearchAccess(): SearchAccess {
   return {
     getActiveProvider: () => {
       const id = searchProviderStore.activeProviderId;
-      return createSearchProvider(id, () => searchProviderStore.getKey(id));
+      return createSearchProvider(
+        id,
+        () => searchProviderStore.getKey(id),
+        () => searchProviderStore.searxngConfig,
+      );
     },
     canSearch: () => searchProviderStore.canSearch,
     getResultCount: () => searchProviderStore.resultCount,

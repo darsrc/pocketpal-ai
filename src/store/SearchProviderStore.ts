@@ -5,6 +5,8 @@ import * as Keychain from 'react-native-keychain';
 
 import type {SearchProviderId} from '../services/search/types';
 import {resetSearchCache} from '../services/search/searchBudget';
+import {EMPTY_SEARXNG_CONFIG, normalizeSearxngConfig, encodeSearxngAuth} from '../services/search/providers/searxng';
+import type {SearxngConfig} from '../services/search/providers/searxng';
 
 /** Distinct Keychain service per provider so iOS entries co-exist. */
 const keychainService = (id: SearchProviderId): string =>
@@ -26,6 +28,7 @@ export const SEARCH_PROVIDERS: SearchProviderMeta[] = [
   {id: 'exa', label: 'Exa', selectable: true},
   {id: 'firecrawl', label: 'Firecrawl', selectable: true},
   {id: 'you', label: 'You.com', selectable: true, requiresKey: false},
+  {id: 'searxng', label: 'SearXNG', selectable: true, requiresKey: false},
   {id: 'parallel', label: 'Parallel', selectable: false},
 ];
 
@@ -38,6 +41,8 @@ class SearchProviderStore {
   activeProviderId: SearchProviderId = DEFAULT_PROVIDER;
   resultCount: number = DEFAULT_RESULT_COUNT;
   hasConsentedToSearch = false;
+  searxngConfig: SearxngConfig = {...EMPTY_SEARXNG_CONFIG};
+  private searxngAuthLoaded = false;
 
   /** In-memory mirror of each provider's BYOK key (source of truth: Keychain). */
   private keys: Partial<Record<SearchProviderId, string>> = {};
@@ -47,7 +52,7 @@ class SearchProviderStore {
 
     makePersistable(this, {
       name: 'SearchProviderStore',
-      properties: ['activeProviderId', 'resultCount', 'hasConsentedToSearch'],
+      properties: ['activeProviderId', 'resultCount', 'hasConsentedToSearch', 'searxngConfig'],
       storage: AsyncStorage,
     }).then(() => this.normalizeHydratedPrefs());
 
@@ -70,7 +75,14 @@ class SearchProviderStore {
           )
         : DEFAULT_RESULT_COUNT;
     const consent = (this.hasConsentedToSearch as unknown) === true;
+    let config: SearxngConfig;
+    try {
+      config = normalizeSearxngConfig(this.searxngConfig);
+    } catch {
+      config = {...EMPTY_SEARXNG_CONFIG};
+    }
     runInAction(() => {
+      this.searxngConfig = config;
       this.activeProviderId = provider;
       this.resultCount = count;
       this.hasConsentedToSearch = consent;
@@ -92,6 +104,7 @@ class SearchProviderStore {
         console.error(`Failed to load ${id} search key:`, error);
       }
     }
+    runInAction(() => { this.searxngAuthLoaded = true; });
   }
 
   get providers(): SearchProviderMeta[] {
@@ -112,6 +125,9 @@ class SearchProviderStore {
   }
 
   get isProviderConfigured(): boolean {
+    if (this.activeProviderId === 'searxng') {
+      return this.searxngAuthLoaded && !!this.searxngConfig.baseUrl;
+    }
     return (
       this.isKeyOptional(this.activeProviderId) ||
       this.hasKey(this.activeProviderId)
@@ -120,6 +136,20 @@ class SearchProviderStore {
 
   get canSearch(): boolean {
     return this.hasConsentedToSearch && this.isProviderConfigured;
+  }
+
+  /** Save secrets through Keychain before publishing the new endpoint. */
+  async setSearxngConfig(config: SearxngConfig, auth: string): Promise<void> {
+    const normalized = normalizeSearxngConfig(config);
+    const stored = auth.trim() ? encodeSearxngAuth(normalized.baseUrl, auth) : '';
+    const ok = stored ? await this.setKey('searxng', stored) : await this.clearKey('searxng');
+    if (!ok) {
+      throw new Error('Could not save SearXNG authentication');
+    }
+    runInAction(() => {
+      this.searxngConfig = normalized;
+    });
+    resetSearchCache();
   }
 
   setActiveProvider(id: SearchProviderId) {

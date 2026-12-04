@@ -6,6 +6,8 @@ import {ExaProvider} from './providers/exa';
 import {FirecrawlProvider} from './providers/firecrawl';
 import {ParallelProvider} from './providers/parallel';
 import {YouProvider} from './providers/you';
+import {SearxngProvider, EMPTY_SEARXNG_CONFIG} from './providers/searxng';
+import type {SearxngConfig} from './providers/searxng';
 
 export type {
   SearchProvider,
@@ -27,6 +29,7 @@ export {
 export const createSearchProvider = (
   id: SearchProviderId,
   getKey: () => string,
+  getSearxngConfig: () => SearxngConfig = () => EMPTY_SEARXNG_CONFIG,
 ): SearchProvider => {
   switch (id) {
     case 'tavily':
@@ -39,6 +42,8 @@ export const createSearchProvider = (
       return new FirecrawlProvider(getKey);
     case 'parallel':
       return new ParallelProvider(getKey);
+    case 'searxng':
+      return new SearxngProvider(getSearxngConfig, getKey);
     case 'you':
       return new YouProvider(getKey);
   }
