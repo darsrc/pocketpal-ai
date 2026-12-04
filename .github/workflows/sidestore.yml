@@ -1,8 +1,16 @@
-# Build the upstream open-source edition, not the App Store edition.
+# Build the fork's open-source edition for SideStore.
 name: Build PocketPal for SideStore
 
 on:
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: 'Standard macOS runner pool (both use Xcode 26.6)'
+        type: choice
+        default: macos-26-intel
+        options:
+          - macos-26-intel
+          - macos-26
   push:
     branches: [searxng-search]
 
@@ -63,7 +71,9 @@ jobs:
   build:
     name: Build unsigned iOS IPA
     needs: validate
-    runs-on: macos-26
+    # Intel and Apple Silicon pools can have different scheduling capacity.
+    # Both cross-compile an arm64 iPhone device binary.
+    runs-on: ${{ inputs.macos_runner || 'macos-26-intel' }}
     timeout-minutes: 90
     env:
       NODE_OPTIONS: '--max-old-space-size=8192'
@@ -163,23 +173,29 @@ jobs:
           </plist>
           EOL
 
+      - name: Select Xcode 26.6 and verify toolchain
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          xcodebuild -version
+          xcodebuild -version | grep -Fx 'Xcode 26.6'
+          xcrun --sdk iphoneos --show-sdk-version
+          uname -m
+
       - name: Install CocoaPods dependencies
         run: |
           cd ios
           pod install
           cd ..
 
-      - name: Select default Xcode
-        run: |
-          sudo xcode-select -s /Applications/Xcode.app
-          xcodebuild -version
-
       - name: Ensure Metal toolchain
         run: |
           xcrun -sdk iphoneos metal -v || xcodebuild -downloadComponent MetalToolchain
 
       - name: Build iOS Release
+        shell: bash
         run: |
+          set -uo pipefail
           cd ios
           xcodebuild \
             -workspace PocketPal.xcworkspace \
@@ -191,6 +207,7 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
+            ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=NO \
             2>&1 | tee ../ios-build.log
           EXIT_CODE=${PIPESTATUS[0]}
@@ -201,6 +218,17 @@ jobs:
             echo "::endgroup::"
             exit $EXIT_CODE
           fi
+
+      - name: Verify device architecture and SearXNG bundle
+        run: |
+          set -euo pipefail
+          APP=ios/build/Build/Products/Release-iphoneos/PocketPal.app
+          xcrun lipo -verify_arch arm64 "$APP/PocketPal"
+          test "$(xcrun lipo -archs "$APP/PocketPal")" = arm64
+          test -s "$APP/main.jsbundle"
+          grep -aFq 'searxng-base-url' "$APP/main.jsbundle"
+          grep -aFq 'searxng-test' "$APP/main.jsbundle"
+          echo "Verified ARM64 device executable and SearXNG settings markers"
 
       - name: Verify iOS payload
         run: scripts/verify-ios-payload.sh ios/build/Build/Products/Release-iphoneos/PocketPal.app --require-marker
@@ -220,6 +248,7 @@ jobs:
           unzip -tq PocketPal-Source.ipa
           bash scripts/verify-plus-gate.sh PocketPal-Source.ipa --ungated
           shasum -a 256 PocketPal-Source.ipa > PocketPal-Source.ipa.sha256
+          git rev-parse HEAD > PocketPal-Source.commit.txt
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
@@ -228,6 +257,7 @@ jobs:
           path: |
             PocketPal-Source.ipa
             PocketPal-Source.ipa.sha256
+            PocketPal-Source.commit.txt
           if-no-files-found: error
 
       - name: Upload build log
