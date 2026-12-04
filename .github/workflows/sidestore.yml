@@ -3,6 +3,8 @@ name: Build PocketPal for SideStore
 
 on:
   workflow_dispatch:
+  push:
+    branches: [searxng-search]
 
 permissions:
   contents: read
@@ -16,12 +18,10 @@ jobs:
       PLUS_STORE_GATE: 'false'
       E2E_BUILD: 'false'
     steps:
-      # Pin upstream release; leave the fork's application source unchanged.
-      - name: Checkout upstream source
+      # Build the selected fork commit, including the SearXNG changes.
+      - name: Checkout fork source
         uses: actions/checkout@v4
         with:
-          repository: a-ghorbani/pocketpal-ai
-          ref: v1.25.1
           persist-credentials: false
 
       - name: Configure Node
@@ -110,6 +110,12 @@ jobs:
           </dict>
           </plist>
           EOL
+
+      - name: Run search provider and configuration tests
+        run: yarn test --runInBand src/services/search src/store/__tests__/SearchProviderStore.test.ts src/store/__tests__/SearxngConfiguration.test.ts
+
+      - name: Typecheck
+        run: yarn typecheck
 
       - name: Install CocoaPods dependencies
         run: |
