@@ -95,7 +95,11 @@ export class SearxngProvider implements SearchProvider {
 
   async search(query: string, opts: SearchOptions, signal?: AbortSignal): Promise<SearchHit[]> {
     const {baseUrl} = normalizeSearxngConfig(this.getConfig());
-    const authorization = searxngAuthFor(baseUrl, this.getStoredAuth());
+    const stored = this.getStoredAuth();
+    const authorization = searxngAuthFor(baseUrl, stored);
+    if (stored && !authorization) {
+      throw new Error('SearXNG authentication does not match the configured server; save settings again');
+    }
     const headers: Record<string, string> = {Accept: 'application/json'};
     if (authorization) {
       headers.Authorization = authorization;

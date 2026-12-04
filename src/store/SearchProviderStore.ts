@@ -43,6 +43,7 @@ class SearchProviderStore {
   hasConsentedToSearch = false;
   searxngConfig: SearxngConfig = {...EMPTY_SEARXNG_CONFIG};
   private searxngAuthLoaded = false;
+  private searxngSaving = false;
 
   /** In-memory mirror of each provider's BYOK key (source of truth: Keychain). */
   private keys: Partial<Record<SearchProviderId, string>> = {};
@@ -95,6 +96,9 @@ class SearchProviderStore {
         const credentials = await Keychain.getGenericPassword({
           service: keychainService(id),
         });
+        if (id === 'searxng') {
+          runInAction(() => { this.searxngAuthLoaded = true; });
+        }
         if (credentials) {
           runInAction(() => {
             this.keys[id] = credentials.password;
@@ -104,7 +108,6 @@ class SearchProviderStore {
         console.error(`Failed to load ${id} search key:`, error);
       }
     }
-    runInAction(() => { this.searxngAuthLoaded = true; });
   }
 
   get providers(): SearchProviderMeta[] {
@@ -126,7 +129,7 @@ class SearchProviderStore {
 
   get isProviderConfigured(): boolean {
     if (this.activeProviderId === 'searxng') {
-      return this.searxngAuthLoaded && !!this.searxngConfig.baseUrl;
+      return this.searxngAuthLoaded && !this.searxngSaving && !!this.searxngConfig.baseUrl;
     }
     return (
       this.isKeyOptional(this.activeProviderId) ||
@@ -142,14 +145,23 @@ class SearchProviderStore {
   async setSearxngConfig(config: SearxngConfig, auth: string): Promise<void> {
     const normalized = normalizeSearxngConfig(config);
     const stored = auth.trim() ? encodeSearxngAuth(normalized.baseUrl, auth) : '';
-    const ok = stored ? await this.setKey('searxng', stored) : await this.clearKey('searxng');
-    if (!ok) {
-      throw new Error('Could not save SearXNG authentication');
+    if (this.searxngSaving) {
+      throw new Error('SearXNG settings are already being saved');
     }
-    runInAction(() => {
-      this.searxngConfig = normalized;
-    });
-    resetSearchCache();
+    this.searxngSaving = true;
+    try {
+      const ok = stored ? await this.setKey('searxng', stored) : await this.clearKey('searxng');
+      if (!ok) {
+        throw new Error('Could not save SearXNG authentication');
+      }
+      runInAction(() => {
+        this.searxngConfig = normalized;
+        this.searxngAuthLoaded = true;
+      });
+      resetSearchCache();
+    } finally {
+      runInAction(() => { this.searxngSaving = false; });
+    }
   }
 
   setActiveProvider(id: SearchProviderId) {
