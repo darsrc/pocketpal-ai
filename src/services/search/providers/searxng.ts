@@ -108,6 +108,7 @@ export class SearxngProvider implements SearchProvider {
     const data = await fetchJson<SearxngResponse | null>(
       baseUrl + '/search?q=' + encodeURIComponent(query) + '&format=json',
       {method: 'GET', headers, signal, redirect: 'error'},
+      {retryOn429: true},
     );
     if (!Array.isArray(data?.results)) {
       throw new Error('Invalid SearXNG JSON response; enable json in search.formats');

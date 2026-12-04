@@ -37,4 +37,4 @@ iOS: allow Local Network permission. The fork enables arbitrary HTTP loads to
 support runtime-configurable hostnames that cannot be statically listed in ATS.
 This is an app-wide transport policy relaxation, not a TLS certificate bypass.
 
-Tests: yarn test --runInBand src/services/search src/store/__tests__/SearchProviderStore.test.ts src/store/__tests__/SearxngConfiguration.test.ts
+Tests: yarn test --runInBand --coverage=false src/services/search src/store/__tests__/SearchProviderStore.test.ts src/store/__tests__/SearxngConfiguration.test.ts

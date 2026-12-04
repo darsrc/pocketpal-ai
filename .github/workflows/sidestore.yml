@@ -112,7 +112,7 @@ jobs:
           EOL
 
       - name: Run search provider and configuration tests
-        run: yarn test --runInBand src/services/search src/store/__tests__/SearchProviderStore.test.ts src/store/__tests__/SearxngConfiguration.test.ts
+        run: yarn test --runInBand --coverage=false src/services/search src/store/__tests__/SearchProviderStore.test.ts src/store/__tests__/SearxngConfiguration.test.ts
 
       - name: Typecheck
         run: yarn typecheck
