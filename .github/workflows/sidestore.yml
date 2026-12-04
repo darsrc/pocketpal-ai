@@ -10,7 +10,59 @@ permissions:
   contents: read
 
 jobs:
+  validate:
+    name: Validate search integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NODE_OPTIONS: '--max-old-space-size=8192'
+      RNLLAMA_SKIP_POSTINSTALL: '1'
+      PLUS_STORE_GATE: 'false'
+      E2E_BUILD: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.0'
+          cache: yarn
+      - name: Install dependencies
+        run: |
+          npm install -g yarn@1.22.22
+          yarn install --frozen-lockfile
+      - name: Create dummy .env file for CI
+        run: |
+          cat > .env << 'EOL'
+          FIREBASE_FUNCTIONS_URL=https://dummy-firebase-url.com
+
+          # PalsHub/Supabase Configuration
+          SUPABASE_URL=https://dummy-supabase-url.supabase.co
+          SUPABASE_ANON_KEY=dummy-anon-key-for-ci-builds
+          PALSHUB_API_BASE_URL=https://dummy-palshub-api.com
+
+          # App Configuration
+          APP_URL=pocketpal://app
+
+          # Feature Flags (true/false)
+          ENABLE_PALSHUB_INTEGRATION=false
+          ENABLE_AUTHENTICATION=false
+          ENABLE_OFFLINE_MODE=true
+
+          # Google Sign-In Configuration
+          GOOGLE_IOS_CLIENT_ID=dummy-ios-client-id.apps.googleusercontent.com
+          GOOGLE_WEB_CLIENT_ID=dummy-web-client-id.apps.googleusercontent.com
+          EOL
+
+      - name: Run search provider and configuration tests
+        run: yarn test --runInBand --coverage=false src/services/search src/store/__tests__/SearchProviderStore.test.ts src/store/__tests__/SearxngConfiguration.test.ts src/services/talents/__tests__/WebSearchEngine.test.ts src/services/talents/__tests__/ReadUrlEngine.test.ts src/screens/SettingsScreen/__tests__/SettingsScreen.test.tsx
+
+      - name: Typecheck
+        run: yarn typecheck
+
   build:
+    name: Build unsigned iOS IPA
+    needs: validate
     runs-on: macos-26
     timeout-minutes: 90
     env:
@@ -110,12 +162,6 @@ jobs:
           </dict>
           </plist>
           EOL
-
-      - name: Run search provider and configuration tests
-        run: yarn test --runInBand --coverage=false src/services/search src/store/__tests__/SearchProviderStore.test.ts src/store/__tests__/SearxngConfiguration.test.ts
-
-      - name: Typecheck
-        run: yarn typecheck
 
       - name: Install CocoaPods dependencies
         run: |
