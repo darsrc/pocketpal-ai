@@ -340,6 +340,16 @@ describe('memoryEstimator', () => {
       state_cache_budget_mb,
     });
 
+    it('budgets full-context attention when the layer layout is unavailable', () => {
+      const settings = {...withBudget(0), n_ctx: 32768};
+      const mixedAttention = swaModel(512);
+      const fullAttention = swaModel();
+
+      expect(
+        getModelMemoryRequirement(mixedAttention, undefined, settings),
+      ).toBe(getModelMemoryRequirement(fullAttention, undefined, settings));
+    });
+
     it('adds the full budget, outside the runtime overhead, for an SWA model', () => {
       const model = swaModel(512);
       const base = getModelMemoryRequirement(model, undefined, withBudget(0));

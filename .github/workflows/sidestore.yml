@@ -12,14 +12,14 @@ on:
           - macos-26-intel
           - macos-26
   push:
-    branches: [searxng-search]
+    branches: [searxng-search, ios-memory-optimization]
 
 permissions:
   contents: read
 
 jobs:
   validate:
-    name: Validate search integration
+    name: Validate fork changes
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -62,8 +62,8 @@ jobs:
           GOOGLE_WEB_CLIENT_ID=dummy-web-client-id.apps.googleusercontent.com
           EOL
 
-      - name: Run search provider and configuration tests
-        run: yarn test --runInBand --coverage=false src/services/search src/store/__tests__/SearchProviderStore.test.ts src/store/__tests__/SearxngConfiguration.test.ts src/services/talents/__tests__/WebSearchEngine.test.ts src/services/talents/__tests__/ReadUrlEngine.test.ts src/screens/SettingsScreen/__tests__/SettingsScreen.test.tsx
+      - name: Run search and memory regression tests
+        run: yarn test --runInBand --coverage=false src/utils/__tests__/memoryEstimator.test.ts src/services/search src/store/__tests__/SearchProviderStore.test.ts src/store/__tests__/SearxngConfiguration.test.ts src/services/talents/__tests__/WebSearchEngine.test.ts src/services/talents/__tests__/ReadUrlEngine.test.ts src/screens/SettingsScreen/__tests__/SettingsScreen.test.tsx
 
       - name: Typecheck
         run: yarn typecheck

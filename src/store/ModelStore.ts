@@ -1,3 +1,4 @@
+import {recordIosInferenceSnapshot} from '../utils/memoryProfile';
 import {AppState, AppStateStatus, Platform, Alert} from 'react-native';
 import DeviceInfo from 'react-native-device-info';
 
@@ -188,6 +189,48 @@ const pairedDraftModel = (config?: DraftConfig): Model | undefined =>
   config?.mode === 'paired' ? config.draftModel : undefined;
 
 class ModelStore {
+  iosCapacityEnabled = false;
+  iosInferenceDiagnostics = false;
+
+  setIosCapacityEnabled = (enabled: boolean) => {
+    this.iosCapacityEnabled = enabled;
+  };
+
+  setIosInferenceDiagnostics = (enabled: boolean) => {
+    this.iosInferenceDiagnostics = enabled;
+  };
+
+  get iosCapacityProfile(): 'A14' | 'A16' | undefined {
+    if (Platform.OS === 'ios') {
+      const device = DeviceInfo.getDeviceId();
+      if (device === 'iPhone13,2') {
+        return 'A14';
+      }
+      if (device === 'iPhone15,2') {
+        return 'A16';
+      }
+    }
+  }
+
+  get effectiveCapacitySettings(): ContextInitParams {
+    const settings = this.contextInitParams;
+    const profile = this.iosCapacityEnabled && this.iosCapacityProfile;
+    if (!profile) {
+      return settings;
+    }
+    return {
+      ...settings,
+      n_batch: Math.min(settings.n_batch, profile === 'A14' ? 128 : 256),
+      n_ubatch: Math.min(settings.n_ubatch, profile === 'A14' ? 64 : 128),
+      cache_type_k: profile === 'A14' ? CacheType.Q4_0 : CacheType.Q8_0,
+      cache_type_v: CacheType.Q4_0,
+      flash_attn_type: 'on',
+      use_mmap: 'true',
+      use_mlock: false,
+      no_extra_bufts: true,
+    };
+  }
+
   models: Model[] = [];
   version: number | undefined = undefined; // Persisted version
   // The default thread rule n_threads was last reconciled with; undefined
@@ -311,6 +354,8 @@ class ModelStore {
         'rulesVersion',
         'useAutoRelease',
         'contextInitParams',
+        'iosCapacityEnabled',
+        'iosInferenceDiagnostics',
         'lastUsedModelId',
         'wasAutoReleased',
         'lastAutoReleasedModelId',
@@ -579,19 +624,14 @@ class ModelStore {
     filePath?: string,
     draftConfig?: DraftConfig,
   ): Promise<Omit<ContextParams, 'model'>> => {
+    const settings = this.effectiveCapacitySettings;
     // Apply batch constraints
-    const effectiveContext = this.contextInitParams.n_ctx;
-    const effectiveBatch = Math.min(
-      this.contextInitParams.n_batch,
-      effectiveContext,
-    );
-    const effectiveUBatch = Math.min(
-      this.contextInitParams.n_ubatch,
-      effectiveBatch,
-    );
+    const effectiveContext = settings.n_ctx;
+    const effectiveBatch = Math.min(settings.n_batch, effectiveContext);
+    const effectiveUBatch = Math.min(settings.n_ubatch, effectiveBatch);
 
     // Resolve the effective use_mmap value based on the setting
-    const currentUseMmap = this.contextInitParams.use_mmap;
+    const currentUseMmap = settings.use_mmap;
     let effectiveUseMmap: boolean;
 
     if (currentUseMmap === 'smart') {
@@ -620,25 +660,24 @@ class ModelStore {
           : Platform.OS === 'ios'
             ? 'auto'
             : 'off';
-    const flash_attn_type =
-      this.contextInitParams.flash_attn_type ?? flashAttnModeDefault;
+    const flash_attn_type = settings.flash_attn_type ?? flashAttnModeDefault;
 
     // Build the params object, filtering out undefined values
     const params: Partial<Omit<ContextParams, 'model'>> = {
       n_ctx: effectiveContext,
       n_batch: effectiveBatch,
       n_ubatch: effectiveUBatch,
-      n_threads: this.contextInitParams.n_threads,
+      n_threads: settings.n_threads,
       flash_attn_type, // NEW: replaces flash_attn boolean
-      cache_type_k: this.contextInitParams.cache_type_k,
-      cache_type_v: this.contextInitParams.cache_type_v,
-      n_gpu_layers: this.contextInitParams.n_gpu_layers ?? 99,
-      devices: this.contextInitParams.devices?.slice(),
-      kv_unified: this.contextInitParams.kv_unified ?? true, // NEW (default true!)
-      n_parallel: this.contextInitParams.n_parallel ?? 1, // NEW (1 for blocking mode only)
-      use_mlock: this.contextInitParams.use_mlock,
+      cache_type_k: settings.cache_type_k,
+      cache_type_v: settings.cache_type_v,
+      n_gpu_layers: settings.n_gpu_layers ?? 99,
+      devices: settings.devices?.slice(),
+      kv_unified: settings.kv_unified ?? true, // NEW (default true!)
+      n_parallel: settings.n_parallel ?? 1, // NEW (1 for blocking mode only)
+      use_mlock: settings.use_mlock,
       use_mmap: effectiveUseMmap,
-      no_extra_bufts: this.contextInitParams.no_extra_bufts,
+      no_extra_bufts: settings.no_extra_bufts,
       state_cache_budget_mb: stateCacheBudgetMb(this.deviceTier),
     };
 
@@ -648,20 +687,19 @@ class ModelStore {
 
       // llama.rn throws on spec_draft_n_max <= 0 with DRAFT_MTP.
       params.spec_draft_n_max =
-        this.contextInitParams.spec_draft_n_max !== undefined
-          ? Math.max(1, this.contextInitParams.spec_draft_n_max)
+        settings.spec_draft_n_max !== undefined
+          ? Math.max(1, settings.spec_draft_n_max)
           : undefined;
-      params.spec_draft_n_min = this.contextInitParams.spec_draft_n_min;
-      params.spec_draft_p_min = this.contextInitParams.spec_draft_p_min;
-      params.spec_draft_p_split = this.contextInitParams.spec_draft_p_split;
+      params.spec_draft_n_min = settings.spec_draft_n_min;
+      params.spec_draft_p_min = settings.spec_draft_p_min;
+      params.spec_draft_p_split = settings.spec_draft_p_split;
 
       const cacheDefaults = draftCacheDefaults(mode, flash_attn_type === 'on');
       params.spec_draft_cache_type_k =
-        this.contextInitParams.spec_draft_cache_type_k ?? cacheDefaults.k;
+        settings.spec_draft_cache_type_k ?? cacheDefaults.k;
       // With flash attention explicitly off a quantized draft V cache can
       // never load (llama.cpp hard-refuses it) — clamp even an explicit pick.
-      const draftV =
-        this.contextInitParams.spec_draft_cache_type_v ?? cacheDefaults.v;
+      const draftV = settings.spec_draft_cache_type_v ?? cacheDefaults.v;
       params.spec_draft_cache_type_v =
         flash_attn_type === 'off' && draftV !== CacheType.F16
           ? CacheType.F16
@@ -670,11 +708,9 @@ class ModelStore {
       if (draftConfig?.mode === 'paired') {
         params.model_draft = draftConfig.resolvedDraftPath;
         params.is_model_draft_asset = false;
-        params.spec_draft_n_gpu_layers =
-          this.contextInitParams.spec_draft_n_gpu_layers ?? 99;
+        params.spec_draft_n_gpu_layers = settings.spec_draft_n_gpu_layers ?? 99;
       } else {
-        params.spec_draft_n_gpu_layers =
-          this.contextInitParams.spec_draft_n_gpu_layers;
+        params.spec_draft_n_gpu_layers = settings.spec_draft_n_gpu_layers;
       }
     }
 
@@ -2206,7 +2242,9 @@ class ModelStore {
     resolvedMmProjPath?: string;
     projectionModel?: Model;
   }> => {
-    const visionEnabled = this.getModelVisionPreference(model);
+    const visionEnabled =
+      !(this.iosCapacityEnabled && this.iosCapacityProfile) &&
+      this.getModelVisionPreference(model);
 
     // Priority 1: Explicit path provided by caller
     if (mmProjPath && visionEnabled) {
@@ -2237,6 +2275,9 @@ class ModelStore {
   };
 
   private resolveDraftConfig = async (model: Model): Promise<DraftConfig> => {
+    if (this.iosCapacityEnabled && this.iosCapacityProfile) {
+      return {mode: 'off'};
+    }
     const candidate = resolveDraftCandidate(
       model,
       this.models,
@@ -2259,7 +2300,9 @@ class ModelStore {
   };
 
   get effectiveDraftMode(): DraftConfig['mode'] {
-    return effectiveDraftModeOf(this);
+    return this.iosCapacityEnabled && this.iosCapacityProfile
+      ? 'off'
+      : effectiveDraftModeOf(this);
   }
 
   get effectiveDraftCacheDefaults(): {k: CacheType; v: CacheType} {
@@ -2543,6 +2586,10 @@ class ModelStore {
       // Create properly versioned ContextInitParams
       const contextInitParams = createContextInitParams(effectiveSettings);
 
+      await recordIosInferenceSnapshot(
+        this.iosInferenceDiagnostics,
+        'load:start',
+      );
       const t0 = Date.now();
       const ctx = await initLlama(
         {
@@ -2556,6 +2603,10 @@ class ModelStore {
       );
       const t1 = Date.now();
       console.log('init time: ', t1 - t0);
+      await recordIosInferenceSnapshot(
+        this.iosInferenceDiagnostics,
+        `load:context-ready:${t1 - t0}ms`,
+      );
 
       await this.updateModelStopTokens(ctx, model);
 
@@ -2852,7 +2903,7 @@ class ModelStore {
 
   get memoryEstimateSettings(): MemoryEstimateSettings {
     return {
-      ...this.contextInitParams,
+      ...this.effectiveCapacitySettings,
       state_cache_budget_mb: stateCacheBudgetMb(this.deviceTier),
     };
   }

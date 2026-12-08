@@ -26,6 +26,7 @@ export function getKVCacheTypeBytes(cacheType: string): number {
     bf16: 2.0,
     q8_0: 1.0625, // 34/32
     q4_0: 0.5625, // 18/32
+    iq4_nl: 0.5625, // 18/32
     q4_1: 0.625, // 20/32
     q5_0: 0.6875, // 22/32
     q5_1: 0.75, // 24/32
@@ -37,30 +38,17 @@ function calculateKVCacheMemory(
   metadata: GGUFMetadata,
   contextSettings: ContextInitParams,
 ): number {
-  // Defensive: Convert to numbers in case metadata was persisted as strings
-  const n_layers = Number(metadata.n_layers);
-  const n_embd_head_k = Number(metadata.n_embd_head_k);
-  const n_embd_head_v = Number(metadata.n_embd_head_v);
-  const n_head_kv = Number(metadata.n_head_kv);
-  const sliding_window = metadata.sliding_window
-    ? Number(metadata.sliding_window)
-    : undefined;
-
   const {n_ctx, cache_type_k, cache_type_v} = contextSettings;
+  const {n_layers, n_head_kv, n_embd_head_k, n_embd_head_v} = metadata;
 
-  // For SWA (Sliding Window Attention) models like Gemma
-  const effectiveCtx = sliding_window ? Math.min(n_ctx, sliding_window) : n_ctx;
+  // A sliding-window size does not establish which layers use local attention.
+  // Budget full context until the layer layout and cache mode are known.
+  const keyWidth = n_embd_head_k * n_head_kv;
+  const valueWidth = n_embd_head_v * n_head_kv;
+  const keyBytes = keyWidth * getKVCacheTypeBytes(cache_type_k || 'f16');
+  const valueBytes = valueWidth * getKVCacheTypeBytes(cache_type_v || 'f16');
 
-  // Calculate key and value cache separately (may have different quantization)
-  const bytesPerK = getKVCacheTypeBytes(cache_type_k || 'f16');
-  const bytesPerV = getKVCacheTypeBytes(cache_type_v || 'f16');
-
-  const keyCacheSize =
-    n_layers * effectiveCtx * n_embd_head_k * n_head_kv * bytesPerK;
-  const valueCacheSize =
-    n_layers * effectiveCtx * n_embd_head_v * n_head_kv * bytesPerV;
-
-  return keyCacheSize + valueCacheSize;
+  return n_layers * n_ctx * (keyBytes + valueBytes);
 }
 
 function calculateComputeBuffer(

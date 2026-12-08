@@ -8,6 +8,7 @@ import {
   type TextInputInstance,
   Alert,
   Linking,
+  Share,
   TouchableOpacity,
 } from 'react-native';
 
@@ -55,6 +56,10 @@ import {PurchasesCard} from './PurchasesCard';
 import {useTheme} from '../../hooks';
 
 import {createStyles} from './styles';
+import {
+  readMemorySnapshots,
+  takeMemorySnapshot,
+} from '../../utils/memoryProfile';
 import {CacheTypeMenuRow} from './CacheTypeMenuRow';
 import {useMenuAnchor} from './useMenuAnchor';
 
@@ -939,6 +944,52 @@ export const SettingsScreen: React.FC = observer(() => {
                 </View>
               </View>
               <Divider />
+
+              {modelStore.iosCapacityProfile && (
+                <View style={styles.settingItemContainer}>
+                  <View style={styles.switchContainer}>
+                    <View style={styles.textContainer}>
+                      <Text variant="titleMedium" style={styles.textLabel}>
+                        {l10n.settings.iosCapacityProfile} (
+                        {modelStore.iosCapacityProfile})
+                      </Text>
+                      <Text variant="labelSmall" style={styles.textDescription}>
+                        {l10n.settings.iosCapacityProfileDescription}
+                      </Text>
+                    </View>
+                    <Switch
+                      value={modelStore.iosCapacityEnabled}
+                      onValueChange={modelStore.setIosCapacityEnabled}
+                    />
+                  </View>
+                </View>
+              )}
+              {Platform.OS === 'ios' && (
+                <View style={styles.settingItemContainer}>
+                  <View style={styles.switchContainer}>
+                    <Text variant="titleMedium" style={styles.textLabel}>
+                      {l10n.settings.iosInferenceDiagnostics}
+                    </Text>
+                    <Switch
+                      value={modelStore.iosInferenceDiagnostics}
+                      onValueChange={modelStore.setIosInferenceDiagnostics}
+                    />
+                  </View>
+                  <Button
+                    onPress={async () => {
+                      try {
+                        await takeMemorySnapshot('manual');
+                        await Share.share({
+                          message: await readMemorySnapshots(),
+                        });
+                      } catch {
+                        Alert.alert(l10n.settings.iosDiagnosticsError);
+                      }
+                    }}>
+                    {l10n.settings.iosShareDiagnostics}
+                  </Button>
+                </View>
+              )}
 
               {/* Memory Mapping */}
               <View style={styles.settingItemContainer}>

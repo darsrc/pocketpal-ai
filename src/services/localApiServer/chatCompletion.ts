@@ -1,3 +1,4 @@
+import {recordIosInferenceSnapshot} from '../../utils/memoryProfile';
 import {toJS} from 'mobx';
 
 import {LocalCompletionEngine} from '../../api/completionEngines';
@@ -87,6 +88,7 @@ async function completeOnce({lease, params, ids, channel}: Run) {
       return;
     }
     writeJson(channel, 200, toCompletion(result, ids));
+    return result.timings;
   } catch (error) {
     const failure = lease.signal.aborted ? ABORTED : internalError(error);
     writeError(channel, failure.status, failure);
@@ -140,7 +142,7 @@ async function completeStreaming(
       sendDeltas(result);
       send(toFinalChunk(result, ids, includeUsage));
       writeSseData(channel, SSE_DONE);
-      return;
+      return result.timings;
     }
     failure = ABORTED;
   } catch (error) {
@@ -202,15 +204,23 @@ export async function serveChatCompletion(
   const onAbort = () => stopQuietly(() => lease.engine.stopCompletion());
   lease.signal.addEventListener('abort', onAbort, {once: true});
   const unsubscribeClose = channel.onClose(() => lease.abort());
+  const diagnostics = modelStore.iosInferenceDiagnostics;
+  let timingSummary = '';
   try {
-    if (request.stream) {
-      await completeStreaming(run, request.includeUsage);
-    } else {
-      await completeOnce(run);
+    await recordIosInferenceSnapshot(diagnostics, 'api:start');
+    const timings = request.stream
+      ? await completeStreaming(run, request.includeUsage)
+      : await completeOnce(run);
+    if (diagnostics && timings) {
+      timingSummary = `:${JSON.stringify(timings)}`;
     }
   } finally {
     unsubscribeClose();
     lease.signal.removeEventListener('abort', onAbort);
+    await recordIosInferenceSnapshot(
+      diagnostics,
+      `api:end:${Date.now() - startedAt}ms${timingSummary}`,
+    );
     lease.end();
   }
 }

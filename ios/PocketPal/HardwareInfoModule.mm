@@ -79,7 +79,7 @@ RCT_EXPORT_METHOD(writeMemorySnapshot:(NSString *)label
                   rejecter:(RCTPromiseRejectBlock)reject)
 {
   @try {
-    task_vm_info_data_t vmInfo;
+    task_vm_info_data_t vmInfo = {};
     mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
     kern_return_t result = task_info(mach_task_self(), TASK_VM_INFO,
                                      (task_info_t)&vmInfo, &count);
@@ -101,6 +101,9 @@ RCT_EXPORT_METHOD(writeMemorySnapshot:(NSString *)label
       @"native": @{
         @"phys_footprint": @(physFootprint),
         @"resident_size": @(residentSize),
+        @"lifetime_peak_footprint": result == KERN_SUCCESS && count >= TASK_VM_INFO_REV3_COUNT
+          ? @(vmInfo.ledger_phys_footprint_peak) : (id)[NSNull null],
+        @"thermal_state": @([[NSProcessInfo processInfo] thermalState]),
         @"internal": @(internalMem),
         @"compressed": @(compressedMem),
         @"metal_allocated": @(metalAllocated),
@@ -119,11 +122,18 @@ RCT_EXPORT_METHOD(writeMemorySnapshot:(NSString *)label
       if (existing) [snapshots addObjectsFromArray:existing];
     }
     [snapshots addObject:snapshot];
+    const NSUInteger maxSnapshots = 64;
+    if (snapshots.count > maxSnapshots) {
+      [snapshots removeObjectsInRange:NSMakeRange(0, snapshots.count - maxSnapshots)];
+    }
 
     NSData *jsonData = [NSJSONSerialization dataWithJSONObject:snapshots
                                                       options:NSJSONWritingPrettyPrinted
                                                         error:nil];
-    [jsonData writeToFile:filePath atomically:YES];
+    if (![jsonData writeToFile:filePath atomically:YES]) {
+      reject(@"error_writing_memory_snapshot", @"Could not save memory snapshot", nil);
+      return;
+    }
 
     resolve(@{@"label": label, @"status": @"written"});
   } @catch (NSException *exception) {
