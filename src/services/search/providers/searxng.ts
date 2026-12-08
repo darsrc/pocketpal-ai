@@ -1,4 +1,9 @@
-import type {PageContent, SearchHit, SearchOptions, SearchProvider} from '../types';
+import type {
+  PageContent,
+  SearchHit,
+  SearchOptions,
+  SearchProvider,
+} from '../types';
 import {fetchJson, fetchText} from './http';
 
 export interface SearxngConfig {
@@ -18,7 +23,9 @@ export function normalizeSearxngUrl(raw: string): string {
   }
   const url = new URL(raw.trim());
   if (!url.hostname || url.username || url.password || url.search || url.hash) {
-    throw new Error('Server address must not contain credentials, query or fragment');
+    throw new Error(
+      'Server address must not contain credentials, query or fragment',
+    );
   }
   return url.toString().replace(/\/+$/, '');
 }
@@ -26,7 +33,9 @@ export function normalizeSearxngUrl(raw: string): string {
 export function normalizeSearxngConfig(config: SearxngConfig): SearxngConfig {
   return {
     baseUrl: normalizeSearxngUrl(config.baseUrl),
-    readerUrl: config.readerUrl.trim() ? normalizeSearxngUrl(config.readerUrl) : '',
+    readerUrl: config.readerUrl.trim()
+      ? normalizeSearxngUrl(config.readerUrl)
+      : '',
   };
 }
 
@@ -34,7 +43,9 @@ export function normalizeSearxngConfig(config: SearxngConfig): SearxngConfig {
 export function encodeSearxngAuth(baseUrl: string, header: string): string {
   const value = header.trim();
   if (!/^(Basic|Bearer) [^\r\n]+$/i.test(value)) {
-    throw new Error('Authorization must be Basic or Bearer followed by credentials');
+    throw new Error(
+      'Authorization must be Basic or Bearer followed by credentials',
+    );
   }
   return JSON.stringify({baseUrl: normalizeSearxngUrl(baseUrl), header: value});
 }
@@ -61,8 +72,12 @@ function isWebUrl(raw: unknown): raw is string {
   }
   try {
     const url = new URL(raw);
-    return (url.protocol === 'http:' || url.protocol === 'https:') &&
-      !!url.hostname && !url.username && !url.password;
+    return (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      !!url.hostname &&
+      !url.username &&
+      !url.password
+    );
   } catch {
     return false;
   }
@@ -72,10 +87,25 @@ function isWebUrl(raw: unknown): raw is string {
 export function readableText(raw: string): string {
   return raw
     .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|svg|template|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(
+      /<(script|style|noscript|svg|template|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
+      ' ',
+    )
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/g, (_, name: string) =>
-      ({amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'"} as Record<string, string>)[name],
+    .replace(
+      /&(amp|lt|gt|quot|apos|nbsp|#39);/g,
+      (_, name: string) =>
+        (
+          ({
+            amp: '&',
+            lt: '<',
+            gt: '>',
+            quot: '"',
+            apos: "'",
+            nbsp: ' ',
+            '#39': "'",
+          }) as Record<string, string>
+        )[name],
     )
     .replace(/\s+/g, ' ')
     .trim();
@@ -93,12 +123,18 @@ export class SearxngProvider implements SearchProvider {
     private getStoredAuth: () => string = () => '',
   ) {}
 
-  async search(query: string, opts: SearchOptions, signal?: AbortSignal): Promise<SearchHit[]> {
+  async search(
+    query: string,
+    opts: SearchOptions,
+    signal?: AbortSignal,
+  ): Promise<SearchHit[]> {
     const {baseUrl} = normalizeSearxngConfig(this.getConfig());
     const stored = this.getStoredAuth();
     const authorization = searxngAuthFor(baseUrl, stored);
     if (stored && !authorization) {
-      throw new Error('SearXNG authentication does not match the configured server; save settings again');
+      throw new Error(
+        'SearXNG authentication does not match the configured server; save settings again',
+      );
     }
     const headers: Record<string, string> = {Accept: 'application/json'};
     if (authorization) {
@@ -111,7 +147,9 @@ export class SearxngProvider implements SearchProvider {
       {retryOn429: true},
     );
     if (!Array.isArray(data?.results)) {
-      throw new Error('Invalid SearXNG JSON response; enable json in search.formats');
+      throw new Error(
+        'Invalid SearXNG JSON response; enable json in search.formats',
+      );
     }
     const hits: SearchHit[] = [];
     for (const item of data.results) {
@@ -126,7 +164,9 @@ export class SearxngProvider implements SearchProvider {
         url: r.url,
         title: typeof r.title === 'string' ? readableText(r.title) : '',
         snippet: typeof r.content === 'string' ? readableText(r.content) : '',
-        ...(typeof r.publishedDate === 'string' ? {publishedAt: r.publishedDate} : {}),
+        ...(typeof r.publishedDate === 'string'
+          ? {publishedAt: r.publishedDate}
+          : {}),
       });
     }
     return hits.slice(0, Math.max(0, opts.maxResults));
@@ -145,7 +185,9 @@ export class SearxngProvider implements SearchProvider {
     const {readerUrl} = normalizeSearxngConfig(this.getConfig());
     // Reader contract: GET <endpoint>?url=<encoded URL>, plain text or HTML.
     // Search credentials must never accompany a page or reader request.
-    const target = readerUrl ? readerUrl + '?url=' + encodeURIComponent(url) : url;
+    const target = readerUrl
+      ? readerUrl + '?url=' + encodeURIComponent(url)
+      : url;
     const raw = await fetchText(target, {
       method: 'GET',
       headers: {Accept: 'text/plain, text/html, text/markdown'},

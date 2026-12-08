@@ -1,6 +1,7 @@
 import {recordIosInferenceSnapshot} from '../utils/memoryProfile';
 import {AppState, AppStateStatus, Platform, Alert} from 'react-native';
 import DeviceInfo from 'react-native-device-info';
+import Share from 'react-native-share';
 
 import {v4 as uuidv4} from 'uuid';
 import 'react-native-get-random-values';
@@ -12,10 +13,13 @@ import {ContextParams, LlamaContext, initLlama} from 'llama.rn';
 import {
   CompletionParams,
   CompletionEngine,
+  CompletionTimings,
   toApiCompletionParams,
 } from '../utils/completionTypes';
 
 import {fetchModelFilesDetails} from '../api/hf';
+import {urls} from '../config';
+import {isIMatrixFile} from '../utils/hf';
 import {profileFor} from '../api/servers';
 import {
   LocalCompletionEngine,
@@ -40,13 +44,14 @@ import {
   deepMerge,
   getSHA256Hash,
   hfAsModel,
+  hfUserAgent,
   getMmprojFiles,
   filterProjectionModels,
   inferRepoFromModelId,
   parseSizeLabel,
 } from '../utils';
 import {getRecommendedProjectionModel} from '../utils/multimodalHelpers';
-import {isModelFilePath} from '../utils/pathGuard';
+import {isModelFilePath, isSafePathSegment} from '../utils/pathGuard';
 import {excludeModelsFromBackup} from '../utils/backupExclusion';
 import {isDraftOnlyModel, isDraftVerdictPending} from '../utils/mtp';
 import {readLocalGGUFTensorNames} from '../utils/ggufHeader';
@@ -271,6 +276,7 @@ class ModelStore {
 
   // Track initialization settings for the active context
   activeContextSettings: ContextInitParams | undefined = undefined;
+  lastLocalTimings: CompletionTimings | undefined = undefined;
 
   context: LlamaContext | undefined = undefined;
 
@@ -1802,7 +1808,10 @@ class ModelStore {
     }
   };
 
-  checkSpaceAndDownload = async (modelId: string) => {
+  checkSpaceAndDownload = async (
+    modelId: string,
+    matrix?: {repoId: string; file: ModelFile},
+  ) => {
     const model = this.models.find(m => m.id === modelId);
     // Skip if model is undefined, already downloaded, local or doesn't have a download URL
     // TODO: we need a better way to handle this. Why this could ever happen?
@@ -1823,6 +1832,10 @@ class ModelStore {
       }
       const authToken = hfStore.shouldUseToken ? hfStore.hfToken : null;
       await downloadManager.startDownload(model, destinationPath, authToken);
+
+      if (matrix) {
+        await this.downloadIMatrix(matrix.repoId, matrix.file, authToken);
+      }
 
       // For vision models, automatically download the projection model
       await this._downloadProjectionModelIfNeeded(model);
@@ -2736,7 +2749,14 @@ class ModelStore {
 
       runInAction(() => {
         this.context = ctx;
-        this.engine = new LocalCompletionEngine(ctx);
+        this.lastLocalTimings = undefined;
+        this.engine = new LocalCompletionEngine(ctx, timings => {
+          if (this.context === ctx) {
+            runInAction(() => {
+              this.lastLocalTimings = timings;
+            });
+          }
+        });
         this.activeRemoteBinding = undefined;
         this.activeContextSettings = contextInitParams;
         this.setActiveModel(model.id);
@@ -2890,6 +2910,7 @@ class ModelStore {
         this.engine = undefined;
         this.activeRemoteBinding = undefined;
         this.activeContextSettings = undefined;
+        this.lastLocalTimings = undefined;
         this.loadedModelBytes = undefined;
         // Ensure multimodal state is cleared even if something went wrong above
         this.isMultimodalActive = false;
@@ -3113,12 +3134,119 @@ class ModelStore {
     }
   };
 
+  private downloadIMatrix = async (
+    repoId: string,
+    file: ModelFile,
+    authToken?: string | null,
+  ): Promise<string | undefined> => {
+    const {rfilename, size} = file;
+    const repo = repoId.split('/');
+    const relativePath = rfilename.split('/');
+    if (
+      !isIMatrixFile(rfilename) ||
+      ![...repo, ...relativePath].every(segment => isSafePathSegment(segment))
+    ) {
+      return;
+    }
+
+    const encodedRepo = repo.map(encodeURIComponent).join('/');
+    const encodedPath = relativePath.map(encodeURIComponent).join('/');
+    const directory = `${RNFS.DocumentDirectoryPath}/imatrix/${encodedRepo}`;
+    const destination = `${directory}/${encodedPath}`;
+    const parentDirectory = destination.slice(0, destination.lastIndexOf('/'));
+    const temporary = `${destination}.${uuidv4()}.part`;
+    try {
+      if (await RNFS.exists(destination)) {
+        return destination;
+      }
+      if (size && size > (await RNFS.getFSInfo()).freeSpace) {
+        throw new Error('Insufficient storage for the importance matrix');
+      }
+      await RNFS.mkdir(parentDirectory, {NSURLIsExcludedFromBackupKey: true});
+      let isHtml = false;
+      const result = await RNFS.downloadFile({
+        fromUrl: urls.modelDownloadFile(encodedRepo, encodedPath),
+        toFile: temporary,
+        headers: {
+          'User-Agent': hfUserAgent(),
+          ...(authToken ? {Authorization: `Bearer ${authToken}`} : {}),
+        },
+        begin: ({headers}) => {
+          isHtml = Object.entries(headers ?? {}).some(
+            ([name, value]) =>
+              name.toLowerCase() === 'content-type' &&
+              /(?:text\/html|application\/xhtml\+xml)/i.test(value),
+          );
+        },
+        background: uiStore.iOSBackgroundDownloading,
+      }).promise;
+      if (
+        result.statusCode !== 200 ||
+        isHtml ||
+        !result.bytesWritten ||
+        (size && result.bytesWritten !== size)
+      ) {
+        throw new Error(
+          `Incomplete importance matrix response (HTTP ${result.statusCode})`,
+        );
+      }
+      if (!(await RNFS.exists(destination))) {
+        await RNFS.moveFile(temporary, destination);
+      }
+      return destination;
+    } catch (error) {
+      if (await RNFS.exists(destination).catch(() => false)) {
+        return destination;
+      }
+      console.warn('Importance matrix download failed:', error);
+      Alert.alert(uiStore.l10n.models.modelFile.imatrix.failed);
+    } finally {
+      await RNFS.unlink(temporary).catch(() => {});
+    }
+  };
+
+  exportIMatrix = async (repoId: string, file: ModelFile) => {
+    const token = hfStore.shouldUseToken ? hfStore.hfToken : null;
+    const path = await this.downloadIMatrix(repoId, file, token);
+    if (path) {
+      try {
+        // Android's share FileProvider exposes the cache directory.
+        let sharePath = path;
+        if (Platform.OS === 'android') {
+          sharePath = `${RNFS.CachesDirectoryPath}${path.slice(RNFS.DocumentDirectoryPath.length)}`;
+          if (!(await isRegularFile(sharePath))) {
+            const parent = sharePath.slice(0, sharePath.lastIndexOf('/'));
+            const temporary = `${sharePath}.${uuidv4()}.part`;
+            try {
+              await RNFS.mkdir(parent);
+              await RNFS.copyFile(path, temporary);
+              if (!(await isRegularFile(sharePath))) {
+                await RNFS.moveFile(temporary, sharePath);
+              }
+            } finally {
+              await RNFS.unlink(temporary).catch(() => {});
+            }
+          }
+        }
+        await Share.open({
+          url: `file://${encodeURI(sharePath)}`,
+          type: 'application/octet-stream',
+          failOnCancel: false,
+        });
+      } catch (error) {
+        console.warn('Importance matrix export failed:', error);
+        Alert.alert(uiStore.l10n.models.modelFile.imatrix.exportFailed);
+      }
+    }
+  };
+
   downloadHFModel = async (
     hfModel: HuggingFaceModel,
     modelFile: ModelFile,
     options?: {
       enableVision?: boolean;
       projectionModelId?: string; // User-selected projection model
+      imatrixFile?: ModelFile;
     },
   ) => {
     try {
@@ -3165,7 +3293,12 @@ class ModelStore {
         this._downloadProjectionModelIfNeeded(newModel);
       } else {
         // Use the centralized download method which handles mmproj automatically
-        this.checkSpaceAndDownload(newModel.id);
+        const matrix = options?.imatrixFile
+          ? {repoId: hfModel.id, file: options.imatrixFile}
+          : undefined;
+        this.checkSpaceAndDownload(newModel.id, matrix).catch(() => {
+          // checkSpaceAndDownload has already reported the download failure.
+        });
       }
 
       // The error handling is now done in the downloadManager callbacks

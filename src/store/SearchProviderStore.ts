@@ -5,7 +5,11 @@ import * as Keychain from 'react-native-keychain';
 
 import type {SearchProviderId} from '../services/search/types';
 import {resetSearchCache} from '../services/search/searchBudget';
-import {EMPTY_SEARXNG_CONFIG, normalizeSearxngConfig, encodeSearxngAuth} from '../services/search/providers/searxng';
+import {
+  EMPTY_SEARXNG_CONFIG,
+  normalizeSearxngConfig,
+  encodeSearxngAuth,
+} from '../services/search/providers/searxng';
 import type {SearxngConfig} from '../services/search/providers/searxng';
 
 /** Distinct Keychain service per provider so iOS entries co-exist. */
@@ -53,7 +57,12 @@ class SearchProviderStore {
 
     makePersistable(this, {
       name: 'SearchProviderStore',
-      properties: ['activeProviderId', 'resultCount', 'hasConsentedToSearch', 'searxngConfig'],
+      properties: [
+        'activeProviderId',
+        'resultCount',
+        'hasConsentedToSearch',
+        'searxngConfig',
+      ],
       storage: AsyncStorage,
     }).then(() => this.normalizeHydratedPrefs());
 
@@ -97,7 +106,9 @@ class SearchProviderStore {
           service: keychainService(id),
         });
         if (id === 'searxng') {
-          runInAction(() => { this.searxngAuthLoaded = true; });
+          runInAction(() => {
+            this.searxngAuthLoaded = true;
+          });
         }
         if (credentials) {
           runInAction(() => {
@@ -129,7 +140,11 @@ class SearchProviderStore {
 
   get isProviderConfigured(): boolean {
     if (this.activeProviderId === 'searxng') {
-      return this.searxngAuthLoaded && !this.searxngSaving && !!this.searxngConfig.baseUrl;
+      return (
+        this.searxngAuthLoaded &&
+        !this.searxngSaving &&
+        !!this.searxngConfig.baseUrl
+      );
     }
     return (
       this.isKeyOptional(this.activeProviderId) ||
@@ -144,13 +159,17 @@ class SearchProviderStore {
   /** Save secrets through Keychain before publishing the new endpoint. */
   async setSearxngConfig(config: SearxngConfig, auth: string): Promise<void> {
     const normalized = normalizeSearxngConfig(config);
-    const stored = auth.trim() ? encodeSearxngAuth(normalized.baseUrl, auth) : '';
+    const stored = auth.trim()
+      ? encodeSearxngAuth(normalized.baseUrl, auth)
+      : '';
     if (this.searxngSaving) {
       throw new Error('SearXNG settings are already being saved');
     }
     this.searxngSaving = true;
     try {
-      const ok = stored ? await this.setKey('searxng', stored) : await this.clearKey('searxng');
+      const ok = stored
+        ? await this.setKey('searxng', stored)
+        : await this.clearKey('searxng');
       if (!ok) {
         throw new Error('Could not save SearXNG authentication');
       }
@@ -160,7 +179,9 @@ class SearchProviderStore {
       });
       resetSearchCache();
     } finally {
-      runInAction(() => { this.searxngSaving = false; });
+      runInAction(() => {
+        this.searxngSaving = false;
+      });
     }
   }
 

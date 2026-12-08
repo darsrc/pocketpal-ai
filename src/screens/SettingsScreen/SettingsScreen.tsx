@@ -1552,7 +1552,9 @@ export const SettingsScreen: React.FC = observer(() => {
                               })}
                       </Text>
                       {!searchHasConsent && (
-                        <Text variant="labelSmall" style={styles.textDescription}>
+                        <Text
+                          variant="labelSmall"
+                          style={styles.textDescription}>
                           {l10n.settings.internetSearch.consentRequired}
                         </Text>
                       )}

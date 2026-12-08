@@ -54,6 +54,7 @@ import {
   ModelsScreen,
   SettingsScreen,
   BenchmarkScreen,
+  DashboardScreen,
   AboutScreen,
 
   // Dev tools screen. Only available in debug mode.
@@ -180,6 +181,14 @@ const App = observer(() => {
                               headerRight: () => <ModelsHeaderRight />,
                               headerStyle: styles.headerWithoutDivider,
                               title: currentL10n.screenTitles.models,
+                            }}
+                          />
+                          <Drawer.Screen
+                            name={ROUTES.DASHBOARD}
+                            component={gestureHandlerRootHOC(DashboardScreen)}
+                            options={{
+                              headerStyle: styles.headerWithoutDivider,
+                              title: currentL10n.screenTitles.dashboard,
                             }}
                           />
                           <Drawer.Screen

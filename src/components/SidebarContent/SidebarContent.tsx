@@ -570,6 +570,13 @@ export const SidebarContent: React.FC<DrawerContentComponentProps> = observer(
               testID="drawer-item-models"
             />
             <Drawer.Item
+              label={l10n.screenTitles.dashboard}
+              icon="view-dashboard-outline"
+              onPress={() => navigateTo(ROUTES.DASHBOARD)}
+              style={styles.menuDrawerItem}
+              testID="drawer-item-dashboard"
+            />
+            <Drawer.Item
               label={l10n.components.sidebarContent.menuItems.benchmark}
               icon={() => <BenchmarkIcon stroke={theme.colors.primary} />}
               onPress={() => navigateTo(ROUTES.BENCHMARK)}

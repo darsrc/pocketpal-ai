@@ -392,6 +392,15 @@
       "title": "Available GGUF Files"
     },
     "modelFile": {
+      "imatrix": {
+        "title": "Download model",
+        "description": "Optional quantization file: {{file}}. The model GGUF contains the weights PocketPal uses for inference.",
+        "modelOnly": "Model only",
+        "includeMatrix": "Include iMatrix",
+        "failed": "Could not download the optional iMatrix file",
+        "export": "Export iMatrix",
+        "exportFailed": "Could not export the iMatrix file"
+      },
       "alerts": {
         "cannotRemoveTitle": "Cannot Remove",
         "modelPreset": "The model is preset.",
@@ -1325,7 +1334,59 @@
       "step4": "• Switch to another pal for normal text chat"
     }
   },
+  "dashboard": {
+    "model": "Active model",
+    "noModel": "No model selected",
+    "chooseModel": "Choose a model to start local inference.",
+    "loading": "Loading model",
+    "unloading": "Unloading model",
+    "loaded": "Loaded locally",
+    "noLocalContext": "No local inference context",
+    "contextDetails": "{{tokens}} context tokens · KV cache {{key}} / {{value}}",
+    "browseModels": "Browse models",
+    "stopGeneration": "Stop generation",
+    "unloadModel": "Unload model",
+    "releaseFailed": "Could not unload the model",
+    "memory": "Memory",
+    "footprint": "iOS process footprint",
+    "memoryUsed": "Process memory (PSS)",
+    "headroom": "Allocation headroom",
+    "resident": "Resident memory",
+    "peak": "Peak footprint since launch",
+    "metal": "Metal allocations",
+    "modelEstimate": "Model and inference buffers (estimate)",
+    "memoryHelp": "Unloading releases the model and its inference buffers. Some memory measurements overlap.",
+    "performance": "Performance",
+    "thermalState": "System thermal state",
+    "device": "Device",
+    "battery": "Battery",
+    "batteryPercentage": "{{percentage}}%",
+    "batteryDetails": "{{level}} · {{state}}",
+    "batteryStates": {
+      "unknown": "Unknown",
+      "unplugged": "Unplugged",
+      "charging": "Charging",
+      "full": "Plugged in, full"
+    },
+    "lowPower": "Low Power Mode",
+    "lowPowerOn": "On",
+    "lowPowerOff": "Off",
+    "physicalMemory": "Physical RAM",
+    "freeStorage": "Free storage",
+    "appBuild": "App build",
+    "thermal": {
+      "nominal": "Nominal",
+      "fair": "Elevated",
+      "serious": "Serious",
+      "critical": "Critical"
+    },
+    "promptSpeed": "Last prompt processing",
+    "generationSpeed": "Last token generation",
+    "tokenRate": "{{rate}} tok/s",
+    "unavailable": "—"
+  },
   "screenTitles": {
+    "dashboard": "Dashboard",
     "chat": "Chat",
     "models": "Models",
     "pals": "Pals (experimental)",

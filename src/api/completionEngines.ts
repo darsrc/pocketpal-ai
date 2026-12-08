@@ -8,13 +8,17 @@ import {
   CompletionEngine,
   CompletionResult,
   CompletionStreamData,
+  CompletionTimings,
   normaliseTimings,
 } from '../utils/completionTypes';
 import {RemoteModelRequestWithdrawnError} from '../utils/errors';
 import {isModelNotLoaded} from './llamaServer/routerWire';
 
 export class LocalCompletionEngine implements CompletionEngine {
-  constructor(private context: LlamaContext) {}
+  constructor(
+    private context: LlamaContext,
+    private onTimings?: (timings: CompletionTimings | undefined) => void,
+  ) {}
 
   async completion(
     params: ApiCompletionParams,
@@ -34,12 +38,14 @@ export class LocalCompletionEngine implements CompletionEngine {
           }
         : undefined,
     );
+    const timings = normaliseTimings(result.timings);
+    this.onTimings?.(timings);
     return {
       text: result.text,
       content: result.content,
       reasoning_content: result.reasoning_content,
       tool_calls: result.tool_calls,
-      timings: normaliseTimings(result.timings),
+      timings,
       tokens_predicted: result.tokens_predicted,
       tokens_evaluated: result.tokens_evaluated,
       draft_tokens: result.draft_tokens,

@@ -10,13 +10,14 @@ const key = () => 'key';
 const pageUrl = 'https://example.com';
 
 const providers = SEARCH_PROVIDERS.map(
-  ({id, label}) => [
-    label,
-    createSearchProvider(id, id === 'searxng' ? () => '' : key, () => ({
-      baseUrl: 'http://searxng.local:8080',
-      readerUrl: '',
-    })),
-  ] as const,
+  ({id, label}) =>
+    [
+      label,
+      createSearchProvider(id, id === 'searxng' ? () => '' : key, () => ({
+        baseUrl: 'http://searxng.local:8080',
+        readerUrl: '',
+      })),
+    ] as const,
 );
 
 const searches: Array<[string, NetworkCall]> = providers.map(

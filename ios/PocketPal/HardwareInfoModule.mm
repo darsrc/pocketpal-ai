@@ -6,6 +6,14 @@
 #import <ifaddrs.h>
 #import <arpa/inet.h>
 
+static id<MTLDevice> PocketPalMetalDevice(void)
+{
+  static id<MTLDevice> device = nil;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{ device = MTLCreateSystemDefaultDevice(); });
+  return device;
+}
+
 @interface HardwareInfoModule : NSObject <RCTBridgeModule>
 @end
 
@@ -90,6 +98,10 @@ RCT_EXPORT_METHOD(getProcessMemory:(RCTPromiseResolveBlock)resolve
     @"footprintBytes": @(vmInfo.phys_footprint),
     @"residentBytes": @(vmInfo.resident_size),
     @"headroomBytes": @(os_proc_available_memory()),
+    @"peakFootprintBytes": count >= TASK_VM_INFO_REV3_COUNT
+      ? @(vmInfo.ledger_phys_footprint_peak) : (id)[NSNull null],
+    @"thermalState": @([[NSProcessInfo processInfo] thermalState]),
+    @"metalAllocatedBytes": @(PocketPalMetalDevice().currentAllocatedSize),
   });
 }
 
@@ -109,10 +121,7 @@ RCT_EXPORT_METHOD(writeMemorySnapshot:(NSString *)label
     uint64_t availableMemory = os_proc_available_memory();
 
     // Metal GPU memory — use cached device to read the app's actual allocations
-    static id<MTLDevice> metalDevice = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{ metalDevice = MTLCreateSystemDefaultDevice(); });
-    uint64_t metalAllocated = metalDevice ? (uint64_t)metalDevice.currentAllocatedSize : 0;
+    uint64_t metalAllocated = (uint64_t)PocketPalMetalDevice().currentAllocatedSize;
 
     NSDictionary *snapshot = @{
       @"label": label,

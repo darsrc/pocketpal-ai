@@ -51,6 +51,9 @@ export interface Spec extends TurboModule {
     footprintBytes: number;
     residentBytes: number;
     headroomBytes: number;
+    peakFootprintBytes?: number | null;
+    metalAllocatedBytes?: number;
+    thermalState?: number;
   }>;
   /**
    * Collect memory metrics and write a snapshot entry to disk.

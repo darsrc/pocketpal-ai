@@ -196,6 +196,19 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
       }
     };
 
+    const files = hfModel.imatrixFiles ?? [];
+    const stem = modelFile.rfilename.replace(/\.gguf$/i, '');
+    const matrix =
+      files.find(
+        file =>
+          file.rfilename.startsWith(`${stem}.`) ||
+          file.rfilename.startsWith(`${stem}-`),
+      ) ??
+      files.find(file =>
+        /(?:^|\/)imatrix\.(dat|gguf)$/i.test(file.rfilename),
+      ) ??
+      (files.length === 1 ? files[0] : undefined);
+
     const handleDownload = () => {
       if (isDownloaded) {
         Alert.alert(
@@ -203,9 +216,31 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
           l10n.models.modelFile.alerts.alreadyDownloadedMessage,
         );
       } else {
-        // Direct download with default projection for all models
-        // VisionDownloadSheet is only opened via the vision chip
-        modelStore.downloadHFModel(hfModel, modelFile, {enableVision: true});
+        const download = (imatrixFile?: ModelFile) => {
+          modelStore.downloadHFModel(hfModel, modelFile, {
+            enableVision: true,
+            ...(imatrixFile ? {imatrixFile} : {}),
+          });
+        };
+
+        if (matrix) {
+          const labels = l10n.models.modelFile.imatrix;
+          const file = matrix.size
+            ? `${matrix.rfilename} (${formatBytes(matrix.size)})`
+            : matrix.rfilename;
+          Alert.alert(
+            labels.title,
+            t(labels.description, {file}),
+            [
+              {text: l10n.common.cancel, style: 'cancel'},
+              {text: labels.modelOnly, onPress: () => download()},
+              {text: labels.includeMatrix, onPress: () => download(matrix)},
+            ],
+            {cancelable: true},
+          );
+        } else {
+          download();
+        }
       }
     };
 
@@ -357,6 +392,19 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
                     height={16}
                     stroke={theme.colors.onSurfaceVariant}
                   />
+                </View>
+              )}
+
+              {isDownloaded && matrix && (
+                <View style={styles.visionChipContainer}>
+                  <Chip
+                    compact
+                    icon="export-variant"
+                    onPress={() =>
+                      modelStore.exportIMatrix(hfModel.id, matrix)
+                    }>
+                    {l10n.models.modelFile.imatrix.export}
+                  </Chip>
                 </View>
               )}
 

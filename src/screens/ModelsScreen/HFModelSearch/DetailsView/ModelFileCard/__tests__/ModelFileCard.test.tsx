@@ -109,6 +109,31 @@ describe('ModelFileCard', () => {
     );
   });
 
+  it('includes a published iMatrix only when selected', () => {
+    const imatrixFile = {rfilename: 'calibration/imatrix.gguf', size: 100};
+    const hfModel = {...mockHFModel1, imatrixFiles: [imatrixFile]};
+    const modelFile = mockHFModel1.siblings[0];
+    const {getByTestId} = render(
+      <ModelFileCard modelFile={modelFile} hfModel={hfModel} />,
+    );
+
+    fireEvent.press(getByTestId('download-button'));
+    expect(modelStore.downloadHFModel).not.toHaveBeenCalled();
+    const buttons = jest.mocked(Alert.alert).mock.calls[0]?.[2];
+    buttons?.find(button => button.text === 'Model only')?.onPress?.();
+    expect(modelStore.downloadHFModel).toHaveBeenLastCalledWith(
+      hfModel,
+      modelFile,
+      {enableVision: true},
+    );
+    buttons?.find(button => button.text === 'Include iMatrix')?.onPress?.();
+    expect(modelStore.downloadHFModel).toHaveBeenLastCalledWith(
+      hfModel,
+      modelFile,
+      {enableVision: true, imatrixFile},
+    );
+  });
+
   it('handles download cancellation', async () => {
     modelStore.models = [hfModel1];
 

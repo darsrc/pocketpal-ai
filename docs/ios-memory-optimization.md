@@ -32,3 +32,9 @@ Send the same streaming and non-streaming requests to the local OpenAI-compatibl
 The SideStore workflow builds the triggering fork commit and uploads the unsigned IPA, its SHA-256 hash and commit identifier. After SideStore re-signs it, inspect the signature of the exact re-signed app on macOS with `codesign -d --entitlements :- Payload/PocketPal.app`. Check both `com.apple.developer.kernel.increased-memory-limit` and `com.apple.developer.kernel.extended-virtual-addressing` in the output. If the re-signed bundle contains an embedded provisioning profile, decode it with `security cms -D -i Payload/PocketPal.app/embedded.mobileprovision` and inspect its Entitlements dictionary too. Record on-device headroom independently. The source entitlement file and unsigned artifact do not establish the capabilities of the installed build.
 
 [llama.rn release](https://github.com/mybigday/llama.rn/releases/tag/v0.13.0-rc.11) · [Apple process headroom API](https://developer.apple.com/documentation/os/os_proc_available_memory) · [Apple memory entitlements](https://developer.apple.com/documentation/BundleResources/Entitlements)
+
+## Quantization files and planned speculative decoding
+
+The Hugging Face download prompt can save a published iMatrix alongside a model download. It is kept as a separate calibration artifact under the app's Documents/imatrix directory. Use **Export iMatrix** on the downloaded model’s Hugging Face file card to save or share that calibration file. PocketPal uses the quantized model GGUF for inference.
+
+DSpark support is planned and deferred. The bundled llama.cpp has DSpark, but PocketPal's llama.rn binding and context setup currently expose MTP. DSpark needs native integration, compatible draft pairing and iPhone benchmarks that compare generation speed against added memory and thermal cost. Keep it opt-in for models with enough allocation headroom.

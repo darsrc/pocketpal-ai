@@ -9,7 +9,10 @@ class MockSearchProviderStore {
   hasConsentedToSearch = false;
   searxngConfig = {baseUrl: '', readerUrl: ''};
 
-  async setSearxngConfig(config: {baseUrl: string; readerUrl: string}, auth: string) {
+  async setSearxngConfig(
+    config: {baseUrl: string; readerUrl: string},
+    auth: string,
+  ) {
     this.searxngConfig = config;
     await this.setKey('searxng', auth);
   }

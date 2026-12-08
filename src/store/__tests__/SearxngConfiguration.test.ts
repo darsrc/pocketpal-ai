@@ -10,11 +10,23 @@ describe('SearXNG configuration', () => {
     store.setActiveProvider('searxng');
     store.setConsent(true);
     expect(store.canSearch).toBe(false);
-    await store.setSearxngConfig({baseUrl: 'http://voyager:8080/meta/', readerUrl: ''}, 'Bearer secret');
+    await store.setSearxngConfig(
+      {baseUrl: 'http://voyager:8080/meta/', readerUrl: ''},
+      'Bearer secret',
+    );
     expect(store.canSearch).toBe(true);
-    expect(store.searxngConfig).toEqual({baseUrl: 'http://voyager:8080/meta', readerUrl: ''});
-    expect(Keychain.setGenericPassword).toHaveBeenCalledWith('searxng', expect.any(String), {service: 'search_provider_service_searxng'});
-    expect(searxngAuthFor(store.searxngConfig.baseUrl, store.getKey('searxng'))).toBe('Bearer secret');
+    expect(store.searxngConfig).toEqual({
+      baseUrl: 'http://voyager:8080/meta',
+      readerUrl: '',
+    });
+    expect(Keychain.setGenericPassword).toHaveBeenCalledWith(
+      'searxng',
+      expect.any(String),
+      {service: 'search_provider_service_searxng'},
+    );
+    expect(
+      searxngAuthFor(store.searxngConfig.baseUrl, store.getKey('searxng')),
+    ).toBe('Bearer secret');
     expect(JSON.stringify(store.searxngConfig)).not.toContain('secret');
     store.searxngConfig = {baseUrl: 'ftp://bad', readerUrl: ''};
     store.normalizeHydratedPrefs();

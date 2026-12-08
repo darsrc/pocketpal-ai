@@ -32,15 +32,22 @@ export const SearxngSettings = observer(() => {
     try {
       const config = normalizeSearxngConfig({baseUrl, readerUrl});
       if (test) {
-        const secret = auth.trim() ? encodeSearxngAuth(config.baseUrl, auth) : '';
-        await new SearxngProvider(() => config, () => secret).testConnection();
+        const secret = auth.trim()
+          ? encodeSearxngAuth(config.baseUrl, auth)
+          : '';
+        await new SearxngProvider(
+          () => config,
+          () => secret,
+        ).testConnection();
         setMessage('Connection successful. JSON search is available.');
       } else {
         await store.setSearxngConfig(config, auth);
         setMessage('SearXNG settings saved.');
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'SearXNG request failed');
+      setMessage(
+        error instanceof Error ? error.message : 'SearXNG request failed',
+      );
     } finally {
       setBusy(false);
     }
@@ -48,7 +55,9 @@ export const SearxngSettings = observer(() => {
 
   return (
     <View style={{gap: 8}}>
-      <Text>Self-hosted search. Queries go to your configured server only.</Text>
+      <Text>
+        Self-hosted search. Queries go to your configured server only.
+      </Text>
       <TextInput
         testID="searxng-base-url"
         label="SearXNG server address"
@@ -85,11 +94,23 @@ export const SearxngSettings = observer(() => {
         keyboardType="url"
         disabled={busy}
       />
-      <Text>Blank reader: fetch pages directly. A configured reader receives GET requests with an encoded url parameter. No hosted fallback. HTTP is unencrypted; use HTTPS for credentials.</Text>
-      <Button mode="outlined" testID="searxng-test" disabled={busy || !store.hasConsentedToSearch} onPress={() => perform(true)}>
+      <Text>
+        Blank reader: fetch pages directly. A configured reader receives GET
+        requests with an encoded url parameter. No hosted fallback. HTTP is
+        unencrypted; use HTTPS for credentials.
+      </Text>
+      <Button
+        mode="outlined"
+        testID="searxng-test"
+        disabled={busy || !store.hasConsentedToSearch}
+        onPress={() => perform(true)}>
         Test connection
       </Button>
-      <Button mode="contained" testID="searxng-save" disabled={busy} onPress={() => perform(false)}>
+      <Button
+        mode="contained"
+        testID="searxng-save"
+        disabled={busy}
+        onPress={() => perform(false)}>
         Save SearXNG settings
       </Button>
       {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}

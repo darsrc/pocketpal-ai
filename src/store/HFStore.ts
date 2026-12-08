@@ -6,7 +6,7 @@ import * as Keychain from 'react-native-keychain';
 import {fetchGGUFSpecs, fetchModelFilesDetails, fetchModels} from '../api/hf';
 
 import {enrichSiblingsWithStorage} from '../utils';
-import {processHFSearchResults} from '../utils/hf';
+import {isIMatrixFile, processHFSearchResults} from '../utils/hf';
 import {ErrorState, createErrorState} from '../utils/errors';
 
 import {HuggingFaceModel} from '../utils/types';
@@ -220,6 +220,12 @@ class HFStore {
 
       runInAction(() => {
         model.siblings = updatedSiblings;
+        const imatrixFiles = fileDetails
+          .filter(file => file.type === 'file' && isIMatrixFile(file.path))
+          .map(file => ({rfilename: file.path, size: file.size}));
+        if (imatrixFiles.length) {
+          model.imatrixFiles = imatrixFiles;
+        }
       });
     } catch (error) {
       console.error('Error fetching model file sizes:', error);

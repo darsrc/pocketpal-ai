@@ -10,6 +10,17 @@ import type {HuggingFaceModel, ModelFile} from './types';
 const RE_GGUF_SHARD_FILE =
   /^(?<prefix>.*?)-(?<shard>\d{5})-of-(?<total>\d{5})\.gguf$/;
 
+export function isIMatrixFile(filename: unknown): boolean {
+  if (typeof filename !== 'string') {
+    return false;
+  }
+  const basename = filename.split('/').pop() ?? '';
+  return (
+    /^imatrix(?:[-_.].+)?\.gguf$/i.test(basename) ||
+    /(?:^|[-_.])imatrix(?:[-_.].*)?\.dat$/i.test(basename)
+  );
+}
+
 /**
  * Filters out non-GGUF and sharded GGUF files from model siblings
  * @param siblings - Array of model files/siblings
@@ -19,7 +30,11 @@ export function filterValidGGUFFiles(siblings: any[]): any[] {
   return (
     siblings?.filter(sibling => {
       const filename = sibling.rfilename?.toLowerCase() || '';
-      return filename.endsWith('.gguf') && !RE_GGUF_SHARD_FILE.test(filename);
+      return (
+        filename.endsWith('.gguf') &&
+        !RE_GGUF_SHARD_FILE.test(filename) &&
+        !isIMatrixFile(filename)
+      );
     }) || []
   );
 }
@@ -69,6 +84,9 @@ export function processHFSearchResults(
     ...model,
     url: urls.modelWebPage(model.id),
     siblings: normalizeModelSiblings(model.id, model.siblings || []),
+    imatrixFiles:
+      model.imatrixFiles ??
+      (model.siblings ?? []).filter(file => isIMatrixFile(file.rfilename)),
   }));
 }
 
@@ -110,5 +128,9 @@ export function isShardedGGUFFile(filename: string): boolean {
  */
 export function isValidGGUFFile(filename: string): boolean {
   const lowerFilename = filename.toLowerCase();
-  return lowerFilename.endsWith('.gguf') && !isShardedGGUFFile(filename);
+  return (
+    lowerFilename.endsWith('.gguf') &&
+    !isShardedGGUFFile(filename) &&
+    !isIMatrixFile(filename)
+  );
 }

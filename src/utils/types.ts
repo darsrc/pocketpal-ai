@@ -647,6 +647,7 @@ export type DraftConfig =
 export type RootDrawerParamList = {
   Chat: undefined;
   Models: undefined;
+  Dashboard: undefined;
   Settings: undefined;
 };
 
@@ -690,6 +691,7 @@ export interface HuggingFaceModel {
   createdAt: string;
   model_id: string;
   siblings: ModelFile[];
+  imatrixFiles?: ModelFile[];
   url?: string;
   specs?: GGUFSpecs;
 }
