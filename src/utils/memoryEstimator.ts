@@ -41,14 +41,39 @@ function calculateKVCacheMemory(
   const {n_ctx, cache_type_k, cache_type_v} = contextSettings;
   const {n_layers, n_head_kv, n_embd_head_k, n_embd_head_v} = metadata;
 
-  // A sliding-window size does not establish which layers use local attention.
-  // Budget full context until the layer layout and cache mode are known.
   const keyWidth = n_embd_head_k * n_head_kv;
   const valueWidth = n_embd_head_v * n_head_kv;
   const keyBytes = keyWidth * getKVCacheTypeBytes(cache_type_k || 'f16');
   const valueBytes = valueWidth * getKVCacheTypeBytes(cache_type_v || 'f16');
 
-  return n_layers * n_ctx * (keyBytes + valueBytes);
+  const paddedContext = Math.ceil(n_ctx / 256) * 256;
+  const localLayers = metadata.sliding_window_layers ?? 0;
+  const localContext = metadata.sliding_window
+    ? Math.min(
+        paddedContext,
+        Math.ceil(
+          (metadata.sliding_window *
+            (contextSettings.kv_unified === false
+              ? 1
+              : (contextSettings.n_parallel ?? 1)) +
+            Math.min(
+              contextSettings.n_batch,
+              contextSettings.n_ubatch,
+              n_ctx,
+            )) /
+            256,
+        ) * 256,
+      )
+    : paddedContext;
+
+  const stateBytes = metadata.recurrent_state_bytes_per_layer ?? 0;
+  const recurrentLayers = stateBytes > 0 ? (metadata.recurrent_layers ?? 0) : 0;
+  const globalLayers = n_layers - localLayers - recurrentLayers;
+  return (
+    (globalLayers * paddedContext + localLayers * localContext) *
+      (keyBytes + valueBytes) +
+    stateBytes * recurrentLayers * (contextSettings.n_parallel ?? 1)
+  );
 }
 
 function calculateComputeBuffer(

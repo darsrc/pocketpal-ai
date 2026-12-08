@@ -212,6 +212,12 @@ class ModelStore {
     }
   }
 
+  get inferenceCheckpointBudgetMb(): number {
+    const budget = stateCacheBudgetMb(this.deviceTier);
+    const profile = this.iosCapacityEnabled && this.iosCapacityProfile;
+    return profile ? Math.min(budget, profile === 'A14' ? 32 : 64) : budget;
+  }
+
   get effectiveCapacitySettings(): ContextInitParams {
     const settings = this.contextInitParams;
     const profile = this.iosCapacityEnabled && this.iosCapacityProfile;
@@ -678,7 +684,7 @@ class ModelStore {
       use_mlock: settings.use_mlock,
       use_mmap: effectiveUseMmap,
       no_extra_bufts: settings.no_extra_bufts,
-      state_cache_budget_mb: stateCacheBudgetMb(this.deviceTier),
+      state_cache_budget_mb: this.inferenceCheckpointBudgetMb,
     };
 
     if (speculative) {
@@ -2119,12 +2125,60 @@ class ModelStore {
         getArchValue('attention.value_length') || Math.floor(n_embd / n_head);
 
       // SWA (Sliding Window Attention) - optional
-      const sliding_window = getArchValue('attention.sliding_window');
+      const sliding_window = getArchValue(
+        'attention.sliding_window',
+        architecture === 'gemma2' ? 4096 : undefined,
+      );
+      const swaPatternKey = `${architecture}.attention.sliding_window_pattern`;
+      const rawSwaPattern = (modelInfo as Record<string, unknown>)[
+        swaPatternKey
+      ];
+      const swaPeriod = getArchValue(
+        'attention.sliding_window_pattern',
+        architecture === 'gemma2'
+          ? 2
+          : architecture === 'gemma3'
+            ? 6
+            : undefined,
+      );
+      // These architectures use dense attention on the last layer of each period.
+      // Leave explicit per-layer arrays and other architecture layouts to the fallback.
+      const sliding_window_layers =
+        sliding_window &&
+        (architecture === 'gemma2' || architecture === 'gemma3') &&
+        (rawSwaPattern === undefined || /^\d+$/.test(String(rawSwaPattern))) &&
+        swaPeriod !== undefined &&
+        Number.isInteger(swaPeriod) &&
+        swaPeriod >= 0
+          ? n_layers - (swaPeriod === 0 ? 0 : Math.floor(n_layers / swaPeriod))
+          : undefined;
 
       // Context length from GGUF
       const context_length = getArchValue('context_length');
 
       const nextn_predict_layers = getArchValue('nextn_predict_layers', 0);
+      const fullAttentionInterval = getArchValue('full_attention_interval', 4);
+      const convKernel = getArchValue('ssm.conv_kernel');
+      const innerSize = getArchValue('ssm.inner_size');
+      const stateSize = getArchValue('ssm.state_size');
+      const groupCount = getArchValue('ssm.group_count');
+      const metadataValues = modelInfo as Record<string, unknown>;
+      const recurrent_layers =
+        ['qwen35', 'qwen35moe', 'qwen3next'].includes(architecture) &&
+        !nextn_predict_layers &&
+        metadataValues[`${architecture}.attention.recurrent_layers`] ===
+          undefined &&
+        fullAttentionInterval &&
+        Number.isInteger(fullAttentionInterval) &&
+        fullAttentionInterval > 0
+          ? n_layers - Math.floor(n_layers / fullAttentionInterval)
+          : undefined;
+      const recurrent_state_bytes_per_layer =
+        recurrent_layers && convKernel && innerSize && stateSize && groupCount
+          ? 4 *
+            ((convKernel - 1) * (innerSize + 2 * groupCount * stateSize) +
+              innerSize * stateSize)
+          : undefined;
       const embedding_length_out = getArchValue('embedding_length_out');
       const has_trunk = nextn_predict_layers
         ? await this.readHasTrunk(model, filePath, modelInfo)
@@ -2140,6 +2194,9 @@ class ModelStore {
         n_embd_head_k,
         n_embd_head_v,
         sliding_window,
+        sliding_window_layers,
+        recurrent_layers,
+        recurrent_state_bytes_per_layer,
         context_length,
         nextn_predict_layers,
         embedding_length_out,
@@ -2586,10 +2643,36 @@ class ModelStore {
       // Create properly versioned ContextInitParams
       const contextInitParams = createContextInitParams(effectiveSettings);
 
-      await recordIosInferenceSnapshot(
-        this.iosInferenceDiagnostics,
-        'load:start',
-      );
+      if (this.iosInferenceDiagnostics) {
+        const {
+          n_ctx,
+          n_batch,
+          n_ubatch,
+          cache_type_k,
+          cache_type_v,
+          flash_attn_type,
+          use_mmap,
+          no_extra_bufts,
+          n_gpu_layers,
+        } = effectiveSettings;
+        const settings = {
+          n_ctx,
+          n_batch,
+          n_ubatch,
+          cache_type_k,
+          cache_type_v,
+          flash_attn_type,
+          use_mmap,
+          no_extra_bufts,
+          n_gpu_layers,
+          model_bytes: model.size,
+          architecture: model.ggufMetadata?.architecture,
+        };
+        await recordIosInferenceSnapshot(
+          true,
+          `load:start:${JSON.stringify(settings)}`,
+        );
+      }
       const t0 = Date.now();
       const ctx = await initLlama(
         {
@@ -2904,7 +2987,7 @@ class ModelStore {
   get memoryEstimateSettings(): MemoryEstimateSettings {
     return {
       ...this.effectiveCapacitySettings,
-      state_cache_budget_mb: stateCacheBudgetMb(this.deviceTier),
+      state_cache_budget_mb: this.inferenceCheckpointBudgetMb,
     };
   }
 

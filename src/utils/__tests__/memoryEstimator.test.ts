@@ -350,6 +350,31 @@ describe('memoryEstimator', () => {
       ).toBe(getModelMemoryRequirement(fullAttention, undefined, settings));
     });
 
+    it('applies the padded local window only to known local layers', () => {
+      const settings = {...withBudget(0), n_ctx: 32768, n_ubatch: 128};
+      const model = swaModel(512);
+      const fullBytes = getModelMemoryRequirement(model, undefined, settings);
+      model.ggufMetadata!.sliding_window_layers = 13;
+      const localBytes = getModelMemoryRequirement(model, undefined, settings);
+
+      expect(fullBytes - localBytes).toBeCloseTo(
+        13 * (32768 - 768) * 256 * 4 * 1.1,
+        4,
+      );
+    });
+
+    it('budgets recurrent state separately from attention KV', () => {
+      const settings = {...withBudget(0), n_ctx: 32768};
+      const model = swaModel();
+      const fullBytes = getModelMemoryRequirement(model, undefined, settings);
+      model.ggufMetadata!.recurrent_layers = 20;
+      model.ggufMetadata!.recurrent_state_bytes_per_layer = 1024;
+
+      expect(
+        fullBytes - getModelMemoryRequirement(model, undefined, settings),
+      ).toBeCloseTo(20 * (32768 * 256 * 4 - 1024) * 1.1, 4);
+    });
+
     it('adds the full budget, outside the runtime overhead, for an SWA model', () => {
       const model = swaModel(512);
       const base = getModelMemoryRequirement(model, undefined, withBudget(0));
