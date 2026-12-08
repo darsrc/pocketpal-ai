@@ -68,12 +68,10 @@ describe('UsageStats Component', () => {
 
     try {
       const {getByText, getByTestId} = render(<UsageStats />);
-      await act(async () => {
-        jest.advanceTimersByTime(0);
+      await act(async () => Promise.resolve());
+      fireEvent.press(getByTestId('memory-usage-touchable'), {
+        target: {measure: mockMeasure},
       });
-      const touchable = getByTestId('memory-usage-touchable');
-      touchable.measure = mockMeasure;
-      fireEvent.press(touchable, {target: touchable});
 
       expect(getByText('iOS footprint: 1 GB')).toBeTruthy();
       expect(getByText('Allocation headroom: 2 GB')).toBeTruthy();
