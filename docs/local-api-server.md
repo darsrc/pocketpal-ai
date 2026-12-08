@@ -23,7 +23,7 @@ Web pages can't call the server, with or without a key: it sends no CORS headers
 |---|---|
 | `messages` | Required, non-empty. Roles `system`, `user`, `assistant`, and `tool`. Content supports strings, `text` parts, and inline `image_url` parts. Assistant history can carry `tool_calls`, and tool messages include a `tool_call_id`. |
 | `max_tokens` / `max_completion_tokens` | Default 1024, capped at 2048. |
-| `tools` | OpenAI function definitions. The loaded model needs a tool-capable chat template. |
+| `tools` | OpenAI function definitions. The loaded model needs a tool-capable chat template. PocketPal preserves the function name supplied by the client. |
 | `tool_choice` | `auto`, `none`, `required`, or a named function. |
 | `parallel_tool_calls` | Controls parallel calls where supported by the model template. |
 | `stream` | `true` streams server-sent events. |

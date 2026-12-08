@@ -130,11 +130,9 @@ function functionName(value: unknown): string {
   if (
     !isObject(value) ||
     typeof value.name !== 'string' ||
-    !/^[A-Za-z0-9_-]{1,64}$/.test(value.name)
+    !value.name.trim()
   ) {
-    invalid(
-      'function name must contain 1 to 64 letters, digits, underscores or hyphens',
-    );
+    invalid('tool function name must be a non-empty string');
   }
   return value.name;
 }

@@ -160,32 +160,53 @@ describe('validateChatRequest and buildChatParams', () => {
     ).toBe(true);
   });
 
-  it('maps named tools and preserves assistant calls and tool results', () => {
-    const tool = {
-      type: 'function',
-      function: {name: 'lookup', parameters: {type: 'object'}},
-    };
-    const call = {
-      ...tool,
-      id: 'call_1',
-      function: {name: 'lookup', arguments: '{}'},
-    };
-    const messages = [
-      ...user.messages,
-      {role: 'assistant', content: null, tool_calls: [call]},
-      {role: 'tool', content: 'result', tool_call_id: 'call_1'},
-    ];
-    const {params} = mapped({
-      messages,
-      tools: [tool, {type: 'function', function: {name: 'other'}}],
-      tool_choice: {type: 'function', function: {name: 'lookup'}},
-    });
-    expect(params).toMatchObject({
-      jinja: true,
-      tools: [tool],
-      tool_choice: 'required',
-      parallel_tool_calls: false,
-      messages: [user.messages[0], {...messages[1], content: ''}, messages[2]],
+  it.each([
+    'lookup',
+    'mcp.registry:workspace/search@v1',
+    `mcp.${'namespace.'.repeat(30)}lookup`,
+    'mcp::registry#lookup',
+  ])(
+    'preserves the exact tool name through a named choice and history: %s',
+    name => {
+      const tool = {
+        type: 'function',
+        function: {name, parameters: {type: 'object'}},
+      };
+      const call = {
+        ...tool,
+        id: 'call_1',
+        function: {name, arguments: '{}'},
+      };
+      const messages = [
+        ...user.messages,
+        {role: 'assistant', content: null, tool_calls: [call]},
+        {role: 'tool', content: 'result', tool_call_id: 'call_1'},
+      ];
+      const {params} = mapped({
+        messages,
+        tools: [tool, {type: 'function', function: {name: 'other'}}],
+        tool_choice: {type: 'function', function: {name}},
+      });
+      expect(params).toMatchObject({
+        jinja: true,
+        tools: [tool],
+        tool_choice: 'required',
+        parallel_tool_calls: false,
+        messages: [
+          user.messages[0],
+          {...messages[1], content: ''},
+          messages[2],
+        ],
+      });
+    },
+  );
+
+  it.each(['', '  ', 3])('rejects a missing function name: %j', name => {
+    expect(
+      rejected({...user, tools: [{type: 'function', function: {name}}]}),
+    ).toMatchObject({
+      status: 400,
+      message: 'tool function name must be a non-empty string',
     });
   });
 

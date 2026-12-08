@@ -223,12 +223,13 @@ describe('serveChatCompletion', () => {
   it.each([false, true])(
     'returns function calls with stream=%s',
     async stream => {
+      const name = `mcp.registry:${'namespace/'.repeat(10)}lookup@v1`;
       const fake = withLocalModel();
       const {channel, text} = makeChannel();
       const tools = [
         {
           type: 'function',
-          function: {name: 'lookup', parameters: {type: 'object'}},
+          function: {name, parameters: {type: 'object'}},
         },
       ];
       const served = serveChatCompletion(body({tools, stream}), channel);
@@ -242,7 +243,7 @@ describe('serveChatCompletion', () => {
         tool_calls: [
           {
             type: 'function',
-            function: {name: 'lookup', arguments: '{"q":"test"}'},
+            function: {name, arguments: '{"q":"test"}'},
           },
         ],
       });
@@ -251,7 +252,7 @@ describe('serveChatCompletion', () => {
       const expected = {
         id: expect.stringMatching(/^call_/),
         type: 'function',
-        function: {name: 'lookup', arguments: '{"q":"test"}'},
+        function: {name, arguments: '{"q":"test"}'},
       };
       if (stream) {
         const frames = framesOf(text());
