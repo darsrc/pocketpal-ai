@@ -1,4 +1,10 @@
-import type {RNLlamaOAICompatibleMessage} from 'llama.rn';
+import type {
+  RNLlamaMessagePart,
+  RNLlamaOAICompatibleMessage,
+  ToolCall,
+} from 'llama.rn';
+
+import {isSupportedInlineImage} from './imageInput';
 
 import {
   ApiCompletionParams,
@@ -26,6 +32,10 @@ export interface ValidatedChat {
   enableThinking: boolean | undefined;
   stream: boolean;
   includeUsage: boolean;
+  hasImages: boolean;
+  tools?: object[];
+  toolChoice?: 'auto' | 'none' | 'required';
+  parallelToolCalls?: boolean;
 }
 
 export type ValidatedChatRequest =
@@ -34,7 +44,7 @@ export type ValidatedChatRequest =
 
 type Json = Record<string, unknown>;
 
-const ROLES = new Set(['system', 'user', 'assistant']);
+const ROLES = new Set(['system', 'user', 'assistant', 'tool']);
 
 const SAMPLING_FIELDS: [string, keyof CompletionParams][] = [
   ['temperature', 'temperature'],
@@ -70,14 +80,6 @@ function invalid(message: string): never {
 }
 
 function rejectUnsupported(body: Json) {
-  if (
-    Array.isArray(body.tools) ? body.tools.length > 0 : isPresent(body.tools)
-  ) {
-    unsupported('tools');
-  }
-  if (isPresent(body.tool_choice) && body.tool_choice !== 'none') {
-    unsupported('tool_choice');
-  }
   if (isPresent(body.n) && body.n !== 1) {
     unsupported('n');
   }
@@ -86,39 +88,178 @@ function rejectUnsupported(body: Json) {
   }
 }
 
-function messageContent(content: unknown): string {
+type ChatMessage = RNLlamaOAICompatibleMessage & {
+  tool_calls?: ToolCall[];
+  tool_call_id?: string;
+};
+
+function messageContent(content: unknown): string | RNLlamaMessagePart[] {
   if (typeof content === 'string') {
     return content;
   }
   if (!Array.isArray(content)) {
     invalid('message content must be a string or an array of parts');
   }
-  return content
-    .map(part => {
-      if (!isObject(part) || part.type !== 'text') {
-        unsupported('non-text content parts');
+  const parts: RNLlamaMessagePart[] = content.map(part => {
+    if (!isObject(part)) {
+      invalid('message parts must be objects');
+    }
+    if (part.type === 'image_url') {
+      const url = isObject(part.image_url) ? part.image_url.url : undefined;
+      if (typeof url !== 'string' || !isSupportedInlineImage(url)) {
+        invalid(
+          'image_url requires a supported inline base64 PNG or JPEG within the image size limit',
+        );
       }
-      if (typeof part.text !== 'string') {
-        invalid('text parts need a string text');
-      }
-      return part.text;
-    })
-    .join('');
+      return {type: 'image_url', image_url: {url}};
+    }
+    if (part.type !== 'text') {
+      unsupported('non-text content parts other than image_url');
+    }
+    if (typeof part.text !== 'string') {
+      invalid('text parts need a string text');
+    }
+    return {type: 'text', text: part.text};
+  });
+  return parts.some(part => part.type === 'image_url')
+    ? parts
+    : parts.map(part => part.text).join('');
 }
 
-function toMessages(messages: unknown): RNLlamaOAICompatibleMessage[] {
+function functionName(value: unknown): string {
+  if (
+    !isObject(value) ||
+    typeof value.name !== 'string' ||
+    !/^[A-Za-z0-9_-]{1,64}$/.test(value.name)
+  ) {
+    invalid(
+      'function name must contain 1 to 64 letters, digits, underscores or hyphens',
+    );
+  }
+  return value.name;
+}
+
+function historyToolCalls(value: unknown): ToolCall[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    invalid('assistant tool_calls must be a non-empty array');
+  }
+  return value.map(call => {
+    if (
+      !isObject(call) ||
+      call.type !== 'function' ||
+      typeof call.id !== 'string' ||
+      !call.id ||
+      !isObject(call.function) ||
+      typeof call.function.arguments !== 'string'
+    ) {
+      invalid('tool_calls require an id and a function with string arguments');
+    }
+    return {
+      type: 'function',
+      id: call.id,
+      function: {
+        name: functionName(call.function),
+        arguments: call.function.arguments,
+      },
+    };
+  });
+}
+
+function toMessages(messages: unknown): ChatMessage[] {
   if (!Array.isArray(messages) || messages.length === 0) {
     invalid('messages must be a non-empty array');
   }
   return messages.map(message => {
-    if (!isObject(message) || !ROLES.has(message.role as string)) {
-      invalid('each message needs a role of system, user or assistant');
+    if (
+      !isObject(message) ||
+      typeof message.role !== 'string' ||
+      !ROLES.has(message.role)
+    ) {
+      invalid('each message needs a role of system, user, assistant or tool');
+    }
+    const calls =
+      message.role === 'assistant' && isPresent(message.tool_calls)
+        ? historyToolCalls(message.tool_calls)
+        : undefined;
+    const result: ChatMessage = {
+      role: message.role,
+      content:
+        calls && !isPresent(message.content)
+          ? ''
+          : messageContent(message.content),
+    };
+    if (calls) {
+      result.tool_calls = calls;
+    }
+    if (message.role === 'tool') {
+      if (typeof message.tool_call_id !== 'string' || !message.tool_call_id) {
+        invalid('tool messages require a tool_call_id');
+      }
+      result.tool_call_id = message.tool_call_id;
+    }
+    return result;
+  });
+}
+
+function requestedTools(
+  body: Json,
+): Pick<ValidatedChat, 'tools' | 'toolChoice' | 'parallelToolCalls'> {
+  const definitions = body.tools ?? [];
+  if (!Array.isArray(definitions)) {
+    invalid('tools must be an array of function definitions');
+  }
+  const names = new Set<string>();
+  const tools = definitions.map(tool => {
+    if (
+      !isObject(tool) ||
+      tool.type !== 'function' ||
+      !isObject(tool.function)
+    ) {
+      invalid('tools must contain function definitions');
+    }
+    const name = functionName(tool.function);
+    if (names.has(name)) {
+      invalid('tool function names must be unique');
+    }
+    names.add(name);
+    return tool;
+  });
+  const choice = body.tool_choice;
+  const parallel = body.parallel_tool_calls;
+  if (isPresent(parallel) && typeof parallel !== 'boolean') {
+    invalid('parallel_tool_calls must be a boolean');
+  }
+  const parallelToolCalls =
+    typeof parallel === 'boolean' ? parallel : undefined;
+  if (isObject(choice) && choice.type === 'function') {
+    const name = functionName(choice.function);
+    if (!names.has(name)) {
+      invalid('tool_choice names a function absent from tools');
     }
     return {
-      role: message.role as string,
-      content: messageContent(message.content),
+      tools: tools.filter(tool => functionName(tool.function) === name),
+      toolChoice: 'required',
+      parallelToolCalls: false,
     };
-  });
+  }
+  if (
+    isPresent(choice) &&
+    choice !== 'auto' &&
+    choice !== 'none' &&
+    choice !== 'required'
+  ) {
+    invalid('tool_choice must be auto, none, required or a named function');
+  }
+  if (choice === 'required' && !tools.length) {
+    invalid('tool_choice required needs at least one tool');
+  }
+  return {
+    tools: tools.length ? tools : undefined,
+    toolChoice: tools.length
+      ? ((choice as ValidatedChat['toolChoice']) ?? 'auto')
+      : undefined,
+    parallelToolCalls,
+  };
 }
 
 function finiteOrAbsent(body: Json, name: string): number | undefined {
@@ -187,10 +328,17 @@ export function validateChatRequest(body: unknown): ValidatedChatRequest {
     }
     rejectUnsupported(body);
     const streamOptions = body.stream_options;
+    const messages = toMessages(body.messages);
     return {
       ok: true,
       request: {
-        messages: toMessages(body.messages),
+        messages,
+        hasImages: messages.some(
+          message =>
+            Array.isArray(message.content) &&
+            message.content.some(part => part.type === 'image_url'),
+        ),
+        ...requestedTools(body),
         nPredict: maxTokens(body),
         stop: clientStop(body.stop),
         sampling: sampling(body),
@@ -230,6 +378,12 @@ export function buildChatParams(
     n_predict: chat.nPredict,
     stop: chat.stop ? [...new Set([...stopWords, ...chat.stop])] : stopWords,
     ...chat.sampling,
+    ...(chat.tools && {
+      jinja: true,
+      tools: chat.tools,
+      tool_choice: chat.toolChoice,
+      parallel_tool_calls: chat.parallelToolCalls,
+    }),
   };
   if (chat.responseFormat) {
     params.response_format = chat.responseFormat;
@@ -263,8 +417,30 @@ export function newCompletionIds(
   return {id: `chatcmpl-${random}`, created: Math.floor(now / 1000), model};
 }
 
-export function finishReason(result: CompletionResult): 'length' | 'stop' {
-  return result.stopped_limit || result.context_full ? 'length' : 'stop';
+export function finishReason(
+  result: CompletionResult,
+): 'length' | 'stop' | 'tool_calls' {
+  if (result.stopped_limit || result.context_full) {
+    return 'length';
+  }
+  return result.tool_calls?.length ? 'tool_calls' : 'stop';
+}
+
+export function responseToolCalls(
+  result: CompletionResult,
+  ids: CompletionIds,
+) {
+  return (result.tool_calls ?? []).map((call, index) => ({
+    ...call,
+    id: call.id || `call_${ids.id}_${index}`,
+    function: {
+      ...call.function,
+      arguments:
+        typeof call.function.arguments === 'string'
+          ? call.function.arguments
+          : JSON.stringify(call.function.arguments ?? {}),
+    },
+  }));
 }
 
 export function usageOf(result: CompletionResult) {
@@ -288,7 +464,11 @@ export function toCompletion(result: CompletionResult, ids: CompletionIds) {
         index: 0,
         message: {
           role: 'assistant',
-          content: result.content ?? result.text,
+          content:
+            result.content ?? (result.tool_calls?.length ? null : result.text),
+          ...(result.tool_calls?.length
+            ? {tool_calls: responseToolCalls(result, ids)}
+            : {}),
           ...(result.reasoning_content
             ? {reasoning_content: result.reasoning_content}
             : {}),
@@ -304,6 +484,7 @@ export interface ChunkDelta {
   role?: 'assistant';
   content?: string;
   reasoning_content?: string;
+  tool_calls?: Array<ToolCall & {index: number}>;
 }
 
 export function toChunk(delta: ChunkDelta, ids: CompletionIds) {

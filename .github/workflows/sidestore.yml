@@ -63,7 +63,7 @@ jobs:
           EOL
 
       - name: Run fork regression tests
-        run: yarn test --runInBand --coverage=false src/screens/DashboardScreen src/screens/ModelsScreen/HFModelSearch/DetailsView/ModelFileCard src/components/UsageStats src/utils/__tests__/memoryEstimator.test.ts src/services/search src/store/__tests__/SearchProviderStore.test.ts src/store/__tests__/SearxngConfiguration.test.ts src/services/talents/__tests__/WebSearchEngine.test.ts src/services/talents/__tests__/ReadUrlEngine.test.ts src/screens/SettingsScreen/__tests__/SettingsScreen.test.tsx
+        run: yarn test --runInBand --coverage=false src/services/localApiServer src/screens/DashboardScreen src/screens/ModelsScreen/HFModelSearch/DetailsView/ModelFileCard src/components/UsageStats src/utils/__tests__/memoryEstimator.test.ts src/services/search src/store/__tests__/SearchProviderStore.test.ts src/store/__tests__/SearxngConfiguration.test.ts src/services/talents/__tests__/WebSearchEngine.test.ts src/services/talents/__tests__/ReadUrlEngine.test.ts src/screens/SettingsScreen/__tests__/SettingsScreen.test.tsx
 
       - name: Typecheck
         run: yarn typecheck

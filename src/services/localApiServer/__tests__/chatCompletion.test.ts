@@ -120,6 +120,7 @@ afterEach(() => {
   mockStore.acquireGeneration.mockImplementation(realAcquire);
   mockStore.engine = undefined;
   mockStore.activeModelId = undefined;
+  mockStore.isMultimodalActive = false;
 });
 
 const withLocalModel = () => {
@@ -218,6 +219,90 @@ describe('serveChatCompletion', () => {
       .map(f => f.choices[0].delta.content);
     expect(contents).toEqual(['ab', 'c']);
   });
+
+  it.each([false, true])(
+    'returns function calls with stream=%s',
+    async stream => {
+      const fake = withLocalModel();
+      const {channel, text} = makeChannel();
+      const tools = [
+        {
+          type: 'function',
+          function: {name: 'lookup', parameters: {type: 'object'}},
+        },
+      ];
+      const served = serveChatCompletion(body({tools, stream}), channel);
+      await flush();
+      expect(fake.context.completion.mock.calls[0][0]).toMatchObject({
+        tools,
+        tool_choice: 'auto',
+        jinja: true,
+      });
+      fake.settle({
+        tool_calls: [
+          {
+            type: 'function',
+            function: {name: 'lookup', arguments: '{"q":"test"}'},
+          },
+        ],
+      });
+      await served;
+      expect(statusOf(text())).toBe(200);
+      const expected = {
+        id: expect.stringMatching(/^call_/),
+        type: 'function',
+        function: {name: 'lookup', arguments: '{"q":"test"}'},
+      };
+      if (stream) {
+        const frames = framesOf(text());
+        expect(frames[0].choices[0].delta).toMatchObject({
+          role: 'assistant',
+          tool_calls: [{...expected, index: 0}],
+        });
+        expect(frames[1].choices[0].finish_reason).toBe('tool_calls');
+        expect(frames[2]).toBe('[DONE]');
+      } else {
+        expect(jsonOf(text()).choices[0]).toMatchObject({
+          message: {tool_calls: [expected]},
+          finish_reason: 'tool_calls',
+        });
+      }
+    },
+  );
+
+  it.each([false, true])(
+    'handles inline image input with vision enabled=%s',
+    async enabled => {
+      const fake = withLocalModel();
+      mockStore.isMultimodalActive = enabled;
+      const {channel, text} = makeChannel();
+      const png =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2V0AAAAASUVORK5CYII=';
+      const messages = [
+        {
+          role: 'user',
+          content: [
+            {type: 'text', text: 'Describe this'},
+            {type: 'image_url', image_url: {url: png}},
+          ],
+        },
+      ];
+      const served = serveChatCompletion(body({messages}), channel);
+      await flush();
+      if (enabled) {
+        expect(fake.context.completion.mock.calls[0][0]).toMatchObject({
+          messages,
+        });
+        fake.settle({content: 'image'});
+      }
+      await served;
+      expect(statusOf(text())).toBe(enabled ? 200 : 400);
+      if (!enabled) {
+        expect(fake.context.completion).not.toHaveBeenCalled();
+        expect(jsonOf(text()).error.code).toBe('vision_unavailable');
+      }
+    },
+  );
 
   it('answers 400 before taking a lease for an invalid body', async () => {
     withLocalModel();

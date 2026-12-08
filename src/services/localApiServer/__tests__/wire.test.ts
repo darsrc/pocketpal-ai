@@ -160,18 +160,59 @@ describe('validateChatRequest and buildChatParams', () => {
     ).toBe(true);
   });
 
+  it('maps named tools and preserves assistant calls and tool results', () => {
+    const tool = {
+      type: 'function',
+      function: {name: 'lookup', parameters: {type: 'object'}},
+    };
+    const call = {
+      ...tool,
+      id: 'call_1',
+      function: {name: 'lookup', arguments: '{}'},
+    };
+    const messages = [
+      ...user.messages,
+      {role: 'assistant', content: null, tool_calls: [call]},
+      {role: 'tool', content: 'result', tool_call_id: 'call_1'},
+    ];
+    const {params} = mapped({
+      messages,
+      tools: [tool, {type: 'function', function: {name: 'other'}}],
+      tool_choice: {type: 'function', function: {name: 'lookup'}},
+    });
+    expect(params).toMatchObject({
+      jinja: true,
+      tools: [tool],
+      tool_choice: 'required',
+      parallel_tool_calls: false,
+      messages: [user.messages[0], {...messages[1], content: ''}, messages[2]],
+    });
+  });
+
   it.each([
-    [{tools: [{type: 'function'}]}, 'tools'],
-    [{tool_choice: 'auto'}, 'tool_choice'],
+    'file:///private/test.png',
+    'https://example.org/test.png',
+    'data:image/png;base64,aGVsbG8=',
+  ])('rejects an unreadable or non-inline image URL %s', url => {
+    expect(
+      rejected({
+        messages: [
+          {role: 'user', content: [{type: 'image_url', image_url: {url}}]},
+        ],
+      }),
+    ).toMatchObject({status: 400, code: 'invalid_request'});
+  });
+
+  it.each([
     [{n: 2}, 'n'],
     [{logprobs: true}, 'logprobs'],
     [
       {
         messages: [
-          {role: 'user', content: [{type: 'image_url', image_url: {}}]},
+          {role: 'user', content: [{type: 'input_audio', input_audio: {}}]},
         ],
       },
-      'non-text content parts',
+      'non-text content parts other than image_url',
     ],
   ])('rejects %j as unsupported', (fields, name) => {
     expect(rejected({...user, ...fields})).toEqual({
@@ -184,6 +225,7 @@ describe('validateChatRequest and buildChatParams', () => {
 
   it.each([
     ['a non-object body', []],
+    ['an invalid tool definition', {...user, tools: [{type: 'function'}]}],
     ['missing messages', {}],
     ['empty messages', {messages: []}],
     ['an unknown role', {messages: [{role: 'tool', content: 'x'}]}],

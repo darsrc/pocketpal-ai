@@ -21,8 +21,11 @@ Web pages can't call the server, with or without a key: it sends no CORS headers
 
 | Field | Notes |
 |---|---|
-| `messages` | Required, non-empty. Roles `system`, `user` and `assistant`. Content is a string or an array of `text` parts. |
+| `messages` | Required, non-empty. Roles `system`, `user`, `assistant`, and `tool`. Content supports strings, `text` parts, and inline `image_url` parts. Assistant history can carry `tool_calls`, and tool messages include a `tool_call_id`. |
 | `max_tokens` / `max_completion_tokens` | Default 1024, capped at 2048. |
+| `tools` | OpenAI function definitions. The loaded model needs a tool-capable chat template. |
+| `tool_choice` | `auto`, `none`, `required`, or a named function. |
+| `parallel_tool_calls` | Controls parallel calls where supported by the model template. |
 | `stream` | `true` streams server-sent events. |
 | `stream_options.include_usage` | Adds token usage to the stream. |
 | `stop` | A string or an array of strings, added to the model's own stop words. |
@@ -43,11 +46,16 @@ Sampling, penalty and thinking fields you leave out use the app's **Chat Generat
 
 With thinking on, reasoning counts against `max_tokens` and is returned in `reasoning_content`, separate from `content`. If reasoning uses the whole budget, `finish_reason` is `"length"` and `content` can be empty.
 
+## Tools and vision
+
+The API returns tool calls for the client to execute, with `finish_reason: "tool_calls"` for completed calls. Send the assistant message and a `role: "tool"` result with the matching ID in the next request. In a stream, the complete tool calls arrive in an indexed delta near the end.
+
+Use an OpenAI `image_url` part with a `data:image/png;base64,...` or `data:image/jpeg;base64,...` URL. Images need a local vision model with its projector loaded. Turn off the text-only memory capacity profile and reload the model before using vision. The total request limit is 6 MiB, and each image is limited to 8,388,608 pixels. Remote URLs and local file paths are rejected. To send a web image, fetch it in your client and send it inline.
+
 ## Not supported
 
 These are rejected with `400` instead of being silently ignored:
 
-- `tools`, or a `tool_choice` other than `none`
-- image, audio or any other non-text content parts
+- Audio and other content parts beyond text and inline images
 - `n` other than 1
 - `logprobs: true`

@@ -3,7 +3,7 @@ import {Buffer} from 'buffer';
 import {errorBody, WireError} from './wire';
 
 export const MAX_HEAD_BYTES = 16 * 1024;
-export const MAX_BODY_BYTES = 1024 * 1024;
+export const MAX_BODY_BYTES = 6 * 1024 * 1024; // Includes inline image data.
 
 export interface HttpRequest {
   method: string;

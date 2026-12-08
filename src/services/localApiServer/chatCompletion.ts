@@ -28,6 +28,7 @@ import {
   CompletionIds,
   errorBody,
   newCompletionIds,
+  responseToolCalls,
   toChunk,
   toCompletion,
   toFinalChunk,
@@ -70,6 +71,7 @@ export function serverBaseParams(): CompletionParams {
   };
   delete base.tools;
   delete base.tool_choice;
+  delete base.parallel_tool_calls;
   return base;
 }
 
@@ -140,6 +142,18 @@ async function completeStreaming(
     const result = await lease.engine.completion(params, onChunk);
     if (!lease.signal.aborted) {
       sendDeltas(result);
+      const calls = responseToolCalls(result, ids);
+      if (calls.length) {
+        send(
+          toChunk(
+            {
+              ...(!roleSent ? {role: 'assistant'} : {}),
+              tool_calls: calls.map((call, index) => ({...call, index})),
+            },
+            ids,
+          ),
+        );
+      }
       send(toFinalChunk(result, ids, includeUsage));
       writeSseData(channel, SSE_DONE);
       return result.timings;
@@ -188,6 +202,16 @@ export async function serveChatCompletion(
   if (!(lease.engine instanceof LocalCompletionEngine)) {
     lease.end();
     writeError(channel, NO_MODEL.status, NO_MODEL);
+    return;
+  }
+
+  if (request.hasImages && !modelStore.isMultimodalActive) {
+    lease.end();
+    writeError(channel, 400, {
+      message: 'Image inputs require a local vision model with vision enabled',
+      type: 'invalid_request_error',
+      code: 'vision_unavailable',
+    });
     return;
   }
 
