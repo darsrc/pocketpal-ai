@@ -1,4 +1,10 @@
-import {View, TouchableWithoutFeedback, Text} from 'react-native';
+import {
+  Platform,
+  View,
+  TouchableWithoutFeedback,
+  Text,
+  useWindowDimensions,
+} from 'react-native';
 import React, {
   useState,
   useEffect,
@@ -7,6 +13,7 @@ import React, {
   useContext,
 } from 'react';
 
+import {observer} from 'mobx-react-lite';
 import {Portal} from 'react-native-paper';
 import DeviceInfo from 'react-native-device-info';
 import {Svg, Path, Rect, Line} from 'react-native-svg';
@@ -14,6 +21,8 @@ import {Svg, Path, Rect, Line} from 'react-native-svg';
 import {Surface} from '../ui';
 import {useTheme} from '../../hooks';
 import {L10nContext} from '../../utils';
+import NativeHardwareInfo from '../../specs/NativeHardwareInfo';
+import {modelStore} from '../../store';
 
 import {createStyles} from './styles';
 
@@ -21,6 +30,8 @@ interface MemoryStats {
   totalMemory: number;
   usedMemory: number;
   percentage: number;
+  residentBytes?: number;
+  headroomBytes?: number;
 }
 
 interface UsageStatsProps {
@@ -28,7 +39,7 @@ interface UsageStatsProps {
   height?: number;
 }
 
-export const UsageStats: React.FC<UsageStatsProps> = ({
+const UsageStatsView: React.FC<UsageStatsProps> = ({
   width = 40,
   height = 20,
 }) => {
@@ -39,6 +50,8 @@ export const UsageStats: React.FC<UsageStatsProps> = ({
     usedMemory: 0,
     percentage: 0,
   });
+  const estimatedModelBytes = modelStore.loadedModelBytes;
+  const {width: windowWidth} = useWindowDimensions();
   const theme = useTheme();
   const l10n = useContext(L10nContext);
 
@@ -46,6 +59,21 @@ export const UsageStats: React.FC<UsageStatsProps> = ({
 
   const fetchMemoryStats = useCallback(async () => {
     try {
+      if (Platform.OS === 'ios' && NativeHardwareInfo.getProcessMemory) {
+        const {footprintBytes, headroomBytes, residentBytes} =
+          await NativeHardwareInfo.getProcessMemory();
+        const total = footprintBytes + headroomBytes;
+        const percentage = total > 0 ? (footprintBytes / total) * 100 : 0;
+        setMemoryStats({
+          totalMemory: total,
+          usedMemory: footprintBytes,
+          residentBytes,
+          headroomBytes,
+          percentage,
+        });
+        setMemoryHistory(prev => [...prev.slice(-9), percentage]);
+        return;
+      }
       const total = await DeviceInfo.getTotalMemory();
       const used = await DeviceInfo.getUsedMemory();
       const percentage = (used / total) * 100;
@@ -100,32 +128,62 @@ export const UsageStats: React.FC<UsageStatsProps> = ({
             styles.tooltip,
             {
               top: menuPosition.y + height,
-              left: menuPosition.x - 10,
+              left: Math.max(
+                0,
+                Math.min(menuPosition.x - 10, windowWidth - 188),
+              ),
             },
           ]}>
           <Text style={styles.tooltipTitle}>
             {l10n.components.usageStats.tooltip.title}
           </Text>
-          <Text style={styles.tooltipText}>
-            {l10n.components.usageStats.tooltip.used}
-            {formatBytes(memoryStats.usedMemory)}
-          </Text>
-          <Text style={styles.tooltipText}>
-            {l10n.components.usageStats.tooltip.total}
-            {formatBytes(memoryStats.totalMemory)}
-          </Text>
-          <Text style={styles.tooltipText}>
-            {l10n.components.usageStats.tooltip.usage}
-            {memoryStats.percentage.toFixed(1)}%
-          </Text>
+          {memoryStats.headroomBytes !== undefined ? (
+            <>
+              <Text style={styles.tooltipText}>
+                {l10n.components.usageStats.tooltip.footprint}
+                {formatBytes(memoryStats.usedMemory)}
+              </Text>
+              <Text style={styles.tooltipText}>
+                {l10n.components.usageStats.tooltip.headroom}
+                {formatBytes(memoryStats.headroomBytes)}
+              </Text>
+              <Text style={styles.tooltipText}>
+                {l10n.components.usageStats.tooltip.resident}
+                {formatBytes(memoryStats.residentBytes ?? 0)}
+              </Text>
+            </>
+          ) : (
+            <>
+              <Text style={styles.tooltipText}>
+                {l10n.components.usageStats.tooltip.used}
+                {formatBytes(memoryStats.usedMemory)}
+              </Text>
+              <Text style={styles.tooltipText}>
+                {l10n.components.usageStats.tooltip.total}
+                {formatBytes(memoryStats.totalMemory)}
+              </Text>
+              <Text style={styles.tooltipText}>
+                {l10n.components.usageStats.tooltip.usage}
+                {memoryStats.percentage.toFixed(1)}%
+              </Text>
+            </>
+          )}
+          {estimatedModelBytes !== undefined && (
+            <Text style={styles.tooltipText}>
+              {l10n.components.usageStats.tooltip.modelEstimate}
+              {formatBytes(estimatedModelBytes)}
+            </Text>
+          )}
         </Surface>
       </Portal>
     ),
     [
       memoryStats,
+      estimatedModelBytes,
       formatBytes,
       styles,
       menuPosition,
+      windowWidth,
       height,
       l10n.components.usageStats.tooltip,
     ],
@@ -192,3 +250,4 @@ export const UsageStats: React.FC<UsageStatsProps> = ({
     </View>
   );
 };
+export const UsageStats = observer(UsageStatsView);

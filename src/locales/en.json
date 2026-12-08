@@ -1132,7 +1132,11 @@
         "title": "Memory Usage",
         "used": "Used: ",
         "total": "Total: ",
-        "usage": "Usage: "
+        "usage": "Usage: ",
+        "footprint": "iOS footprint: ",
+        "headroom": "Allocation headroom: ",
+        "resident": "Resident memory: ",
+        "modelEstimate": "Model + inference buffers (est.): "
       },
       "byteSizes": ["Bytes", "KB", "MB", "GB"]
     },

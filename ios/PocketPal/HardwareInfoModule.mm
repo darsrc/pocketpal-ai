@@ -74,6 +74,25 @@ RCT_EXPORT_METHOD(getAvailableMemory:(RCTPromiseResolveBlock)resolve
   }
 }
 
+RCT_EXPORT_METHOD(getProcessMemory:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+{
+  task_vm_info_data_t vmInfo = {};
+  mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+  kern_return_t result = task_info(mach_task_self(), TASK_VM_INFO,
+                                   (task_info_t)&vmInfo, &count);
+  if (result != KERN_SUCCESS || count < TASK_VM_INFO_REV1_COUNT) {
+    reject(@"error_getting_process_memory", @"Could not retrieve process footprint", nil);
+    return;
+  }
+
+  resolve(@{
+    @"footprintBytes": @(vmInfo.phys_footprint),
+    @"residentBytes": @(vmInfo.resident_size),
+    @"headroomBytes": @(os_proc_available_memory()),
+  });
+}
+
 RCT_EXPORT_METHOD(writeMemorySnapshot:(NSString *)label
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)

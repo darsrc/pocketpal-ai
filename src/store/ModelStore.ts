@@ -2746,8 +2746,11 @@ class ModelStore {
       try {
         const loadedBytes = getModelMemoryRequirement(
           model,
-          projectionModel,
-          this.memoryEstimateSettings,
+          this.isMultimodalActive ? projectionModel : undefined,
+          {
+            ...contextInitParams,
+            state_cache_budget_mb: effectiveSettings.state_cache_budget_mb ?? 0,
+          },
           pairedDraftModel(draftConfig),
         );
         runInAction(() => {

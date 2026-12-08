@@ -1,4 +1,7 @@
 import React from 'react';
+import {Platform} from 'react-native';
+import NativeHardwareInfo from '../../../specs/NativeHardwareInfo';
+import {modelStore} from '../../../store';
 
 import DeviceInfo from 'react-native-device-info';
 
@@ -49,6 +52,38 @@ describe('UsageStats Component', () => {
     expect(getByText('Used: 2 GB')).toBeTruthy();
     expect(getByText('Total: 4 GB')).toBeTruthy();
     expect(getByText('Usage: 50.0%')).toBeTruthy();
+  });
+
+  it('shows measured iOS memory and the model estimate independently', async () => {
+    const originalOS = Platform.OS;
+    const originalSampler = NativeHardwareInfo.getProcessMemory;
+    const originalEstimate = modelStore.loadedModelBytes;
+    Platform.OS = 'ios';
+    NativeHardwareInfo.getProcessMemory = jest.fn().mockResolvedValue({
+      footprintBytes: 1e9,
+      residentBytes: 3e9,
+      headroomBytes: 2e9,
+    });
+    modelStore.loadedModelBytes = 4e9;
+
+    try {
+      const {getByText, getByTestId} = render(<UsageStats />);
+      await act(async () => {
+        jest.advanceTimersByTime(0);
+      });
+      const touchable = getByTestId('memory-usage-touchable');
+      touchable.measure = mockMeasure;
+      fireEvent.press(touchable, {target: touchable});
+
+      expect(getByText('iOS footprint: 1 GB')).toBeTruthy();
+      expect(getByText('Allocation headroom: 2 GB')).toBeTruthy();
+      expect(getByText('Resident memory: 3 GB')).toBeTruthy();
+      expect(getByText('Model + inference buffers (est.): 4 GB')).toBeTruthy();
+    } finally {
+      Platform.OS = originalOS;
+      NativeHardwareInfo.getProcessMemory = originalSampler;
+      modelStore.loadedModelBytes = originalEstimate;
+    }
   });
 
   it('renders the memory usage graph as an SVG', async () => {

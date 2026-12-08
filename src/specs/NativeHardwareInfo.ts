@@ -46,6 +46,12 @@ export interface Spec extends TurboModule {
    * @returns Promise<number> Available memory in bytes
    */
   getAvailableMemory(): Promise<number>;
+  /** iOS process footprint, resident memory, and allocation headroom in bytes. */
+  getProcessMemory?(): Promise<{
+    footprintBytes: number;
+    residentBytes: number;
+    headroomBytes: number;
+  }>;
   /**
    * Collect memory metrics and write a snapshot entry to disk.
    * Appends to Documents/memory-snapshots.json (iOS) or externalFilesDir/memory-snapshots.json (Android).

@@ -13,7 +13,7 @@ export const createStyles = (theme: Theme) =>
       borderRadius: 4,
       backgroundColor: theme.colors.surface,
       elevation: 4,
-      width: 120,
+      width: 180,
     },
     tooltipTitle: {
       color: theme.colors.primary,
