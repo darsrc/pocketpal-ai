@@ -3902,6 +3902,57 @@ describe('ModelStore', () => {
       expect(effective.use_mmap).toBe(true); // Should be boolean for llama.rn compatibility
     });
 
+    it.each([
+      ['iPhone13,2', 128, 64, CacheType.Q4_0],
+      ['iPhone15,2', 256, 128, CacheType.Q8_0],
+    ])(
+      'applies and reverts the iOS capacity profile on %s',
+      async (device, batch, microbatch, keyType) => {
+        const originalPlatform = Platform.OS;
+        const originalSettings = modelStore.contextInitParams;
+        const originalProfile = modelStore.iosCapacityEnabled;
+        const deviceId = jest
+          .spyOn(DeviceInfo, 'getDeviceId')
+          .mockReturnValue(device);
+        try {
+          Platform.OS = 'ios';
+          modelStore.setNContext(32768);
+          modelStore.setNBatch(512);
+          modelStore.setNUBatch(256);
+          modelStore.setUseMmap('false');
+          modelStore.setIosCapacityEnabled(true);
+          expect(
+            await modelStore.getEffectiveContextInitParams(),
+          ).toMatchObject({
+            n_ctx: 32768,
+            n_batch: batch,
+            n_ubatch: microbatch,
+            flash_attn_type: 'on',
+            cache_type_k: keyType,
+            cache_type_v: CacheType.Q4_0,
+            use_mmap: true,
+            no_extra_bufts: true,
+          });
+          modelStore.setIosCapacityEnabled(false);
+          expect(
+            await modelStore.getEffectiveContextInitParams(),
+          ).toMatchObject({
+            n_ctx: 32768,
+            n_batch: 512,
+            n_ubatch: 256,
+            use_mmap: false,
+          });
+        } finally {
+          Platform.OS = originalPlatform;
+          deviceId.mockRestore();
+          modelStore.setIosCapacityEnabled(originalProfile);
+          runInAction(() => {
+            modelStore.contextInitParams = originalSettings;
+          });
+        }
+      },
+    );
+
     it('should maintain backward compatibility with getEffectiveInitSettings', async () => {
       modelStore.setNContext(2048);
       modelStore.setNBatch(1024);
