@@ -1,27 +1,89 @@
-# Build the upstream open-source edition, not the App Store edition.
+# Build the fork's open-source edition for SideStore.
 name: Build PocketPal for SideStore
 
 on:
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: 'Standard macOS runner pool (both use Xcode 26.6)'
+        type: choice
+        default: macos-26-intel
+        options:
+          - macos-26-intel
+          - macos-26
+  push:
+    branches: [searxng-search, ios-memory-optimization]
 
 permissions:
   contents: read
 
 jobs:
+  validate:
+    name: Validate fork changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NODE_OPTIONS: '--max-old-space-size=8192'
+      RNLLAMA_SKIP_POSTINSTALL: '1'
+      PLUS_STORE_GATE: 'false'
+      E2E_BUILD: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.0'
+          cache: yarn
+      - name: Install dependencies
+        run: |
+          npm install -g yarn@1.22.22
+          yarn install --frozen-lockfile
+      - name: Create dummy .env file for CI
+        run: |
+          cat > .env << 'EOL'
+          FIREBASE_FUNCTIONS_URL=https://dummy-firebase-url.com
+
+          # PalsHub/Supabase Configuration
+          SUPABASE_URL=https://dummy-supabase-url.supabase.co
+          SUPABASE_ANON_KEY=dummy-anon-key-for-ci-builds
+          PALSHUB_API_BASE_URL=https://dummy-palshub-api.com
+
+          # App Configuration
+          APP_URL=pocketpal://app
+
+          # Feature Flags (true/false)
+          ENABLE_PALSHUB_INTEGRATION=false
+          ENABLE_AUTHENTICATION=false
+          ENABLE_OFFLINE_MODE=true
+
+          # Google Sign-In Configuration
+          GOOGLE_IOS_CLIENT_ID=dummy-ios-client-id.apps.googleusercontent.com
+          GOOGLE_WEB_CLIENT_ID=dummy-web-client-id.apps.googleusercontent.com
+          EOL
+
+      - name: Run search and memory regression tests
+        run: yarn test --runInBand --coverage=false src/utils/__tests__/memoryEstimator.test.ts src/services/search src/store/__tests__/SearchProviderStore.test.ts src/store/__tests__/SearxngConfiguration.test.ts src/services/talents/__tests__/WebSearchEngine.test.ts src/services/talents/__tests__/ReadUrlEngine.test.ts src/screens/SettingsScreen/__tests__/SettingsScreen.test.tsx
+
+      - name: Typecheck
+        run: yarn typecheck
+
   build:
-    runs-on: macos-26
+    name: Build unsigned iOS IPA
+    needs: validate
+    # Intel and Apple Silicon pools can have different scheduling capacity.
+    # Both cross-compile an arm64 iPhone device binary.
+    runs-on: ${{ inputs.macos_runner || 'macos-26-intel' }}
     timeout-minutes: 90
     env:
       NODE_OPTIONS: '--max-old-space-size=8192'
       PLUS_STORE_GATE: 'false'
       E2E_BUILD: 'false'
     steps:
-      # Pin upstream release; leave the fork's application source unchanged.
-      - name: Checkout upstream source
+      # Build the selected fork commit, including the SearXNG changes.
+      - name: Checkout fork source
         uses: actions/checkout@v4
         with:
-          repository: a-ghorbani/pocketpal-ai
-          ref: v1.25.1
           persist-credentials: false
 
       - name: Configure Node
@@ -111,24 +173,38 @@ jobs:
           </plist>
           EOL
 
+      - name: Select Xcode 26.6 and verify toolchain
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          xcodebuild -version
+          xcodebuild -version | grep -Fx 'Xcode 26.6'
+          xcrun --sdk iphoneos --show-sdk-version
+          uname -m
+
+      # Exercise the real Xcode lipo commands on an ARM64 object before
+      # spending time compiling the app; also verify negative cases.
+      - name: Self-test IPA verification on selected Xcode
+        run: bash scripts/verify-searxng-ios.sh --self-test
+
       - name: Install CocoaPods dependencies
         run: |
           cd ios
           pod install
           cd ..
 
-      - name: Select default Xcode
-        run: |
-          sudo xcode-select -s /Applications/Xcode.app
-          xcodebuild -version
-
       - name: Ensure Metal toolchain
         run: |
           xcrun -sdk iphoneos metal -v || xcodebuild -downloadComponent MetalToolchain
 
       - name: Build iOS Release
+        id: compile
+        shell: bash
         run: |
-          cd ios
+          set -uo pipefail
+          # Capture the compiler and tee statuses before any other command.
+          set +e
+          cd ios || exit 1
           xcodebuild \
             -workspace PocketPal.xcworkspace \
             -scheme PocketPal \
@@ -139,9 +215,16 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
+            ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=NO \
             2>&1 | tee ../ios-build.log
-          EXIT_CODE=${PIPESTATUS[0]}
+          BUILD_STATUS=("${PIPESTATUS[@]}")
+          set -e
+          EXIT_CODE=${BUILD_STATUS[0]}
+          if [ "${BUILD_STATUS[1]}" -ne 0 ]; then
+            echo '::error::Could not write iOS build log'
+            exit 1
+          fi
           if [ $EXIT_CODE -ne 0 ]; then
             echo "::error::iOS build failed (exit $EXIT_CODE)"
             echo "::group::Error context"
@@ -149,6 +232,9 @@ jobs:
             echo "::endgroup::"
             exit $EXIT_CODE
           fi
+
+      - name: Verify device architecture and SearXNG bundle
+        run: bash scripts/verify-searxng-ios.sh ios/build/Build/Products/Release-iphoneos/PocketPal.app
 
       - name: Verify iOS payload
         run: scripts/verify-ios-payload.sh ios/build/Build/Products/Release-iphoneos/PocketPal.app --require-marker
@@ -168,6 +254,7 @@ jobs:
           unzip -tq PocketPal-Source.ipa
           bash scripts/verify-plus-gate.sh PocketPal-Source.ipa --ungated
           shasum -a 256 PocketPal-Source.ipa > PocketPal-Source.ipa.sha256
+          git rev-parse HEAD > PocketPal-Source.commit.txt
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
@@ -176,7 +263,25 @@ jobs:
           path: |
             PocketPal-Source.ipa
             PocketPal-Source.ipa.sha256
+            PocketPal-Source.commit.txt
           if-no-files-found: error
+
+      # Preserve the compiled app for diagnostics if a later gate fails.
+      # Never publish it as the verified, installable IPA.
+      - name: Archive compiled app for failure diagnostics
+        if: failure() && steps.compile.outcome == 'success'
+        run: |
+          set -euo pipefail
+          tar -czf unverified-app.tar.gz -C ios/build/Build/Products/Release-iphoneos PocketPal.app
+
+      - name: Upload diagnostic app archive
+        if: failure() && steps.compile.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unverified-app-diagnostics
+          path: unverified-app.tar.gz
+          retention-days: 3
+          if-no-files-found: ignore
 
       - name: Upload build log
         if: always()

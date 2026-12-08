@@ -42,3 +42,16 @@ export async function readMemorySnapshots(): Promise<string> {
   }
   return '[]';
 }
+
+export async function recordIosInferenceSnapshot(
+  enabled: boolean,
+  label: string,
+): Promise<void> {
+  if (enabled && Platform.OS === 'ios') {
+    try {
+      await takeMemorySnapshot(label);
+    } catch (error) {
+      console.warn('Unable to record inference memory snapshot:', error);
+    }
+  }
+}

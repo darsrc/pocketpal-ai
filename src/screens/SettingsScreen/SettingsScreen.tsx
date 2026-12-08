@@ -8,6 +8,7 @@ import {
   type TextInputInstance,
   Alert,
   Linking,
+  Share,
   TouchableOpacity,
 } from 'react-native';
 
@@ -49,11 +50,16 @@ import {
 import {AuthSheet} from '../../components/PalsHub';
 import {AccountCard} from './AccountCard';
 import {LocalApiServerCard} from './LocalApiServerCard';
+import {SearxngSettings} from './SearxngSettings';
 import {PurchasesCard} from './PurchasesCard';
 
 import {useTheme} from '../../hooks';
 
 import {createStyles} from './styles';
+import {
+  readMemorySnapshots,
+  takeMemorySnapshot,
+} from '../../utils/memoryProfile';
 import {CacheTypeMenuRow} from './CacheTypeMenuRow';
 import {useMenuAnchor} from './useMenuAnchor';
 
@@ -939,6 +945,52 @@ export const SettingsScreen: React.FC = observer(() => {
               </View>
               <Divider />
 
+              {modelStore.iosCapacityProfile && (
+                <View style={styles.settingItemContainer}>
+                  <View style={styles.switchContainer}>
+                    <View style={styles.textContainer}>
+                      <Text variant="titleMedium" style={styles.textLabel}>
+                        {l10n.settings.iosCapacityProfile} (
+                        {modelStore.iosCapacityProfile})
+                      </Text>
+                      <Text variant="labelSmall" style={styles.textDescription}>
+                        {l10n.settings.iosCapacityProfileDescription}
+                      </Text>
+                    </View>
+                    <Switch
+                      value={modelStore.iosCapacityEnabled}
+                      onValueChange={modelStore.setIosCapacityEnabled}
+                    />
+                  </View>
+                </View>
+              )}
+              {Platform.OS === 'ios' && (
+                <View style={styles.settingItemContainer}>
+                  <View style={styles.switchContainer}>
+                    <Text variant="titleMedium" style={styles.textLabel}>
+                      {l10n.settings.iosInferenceDiagnostics}
+                    </Text>
+                    <Switch
+                      value={modelStore.iosInferenceDiagnostics}
+                      onValueChange={modelStore.setIosInferenceDiagnostics}
+                    />
+                  </View>
+                  <Button
+                    onPress={async () => {
+                      try {
+                        await takeMemorySnapshot('manual');
+                        await Share.share({
+                          message: await readMemorySnapshots(),
+                        });
+                      } catch {
+                        Alert.alert(l10n.settings.iosDiagnosticsError);
+                      }
+                    }}>
+                    {l10n.settings.iosShareDiagnostics}
+                  </Button>
+                </View>
+              )}
+
               {/* Memory Mapping */}
               <View style={styles.settingItemContainer}>
                 <View style={styles.switchContainer}>
@@ -1468,51 +1520,55 @@ export const SettingsScreen: React.FC = observer(() => {
                   </View>
                 </View>
 
-                {/* Per-provider BYOK key entry */}
+                {/* SearXNG has a server address rather than a required API key. */}
                 <Divider style={styles.divider} />
-                <View style={styles.switchContainer}>
-                  <View style={styles.textContainer}>
-                    <Text variant="titleMedium" style={styles.textLabel}>
-                      {l10n.settings.internetSearch.keyLabel}
-                    </Text>
-                    <Text variant="labelSmall" style={styles.textDescription}>
-                      {searchProviderStore.hasKey(activeSearchProviderId)
-                        ? t(l10n.settings.internetSearch.keyIsSet, {
-                            provider:
-                              activeSearchProvider?.label ??
-                              activeSearchProviderId,
-                          })
-                        : searchProviderStore.isKeyOptional(
-                              activeSearchProviderId,
-                            )
-                          ? t(l10n.settings.internetSearch.keyOptional, {
+                {activeSearchProviderId === 'searxng' ? (
+                  <SearxngSettings />
+                ) : (
+                  <View style={styles.switchContainer}>
+                    <View style={styles.textContainer}>
+                      <Text variant="titleMedium" style={styles.textLabel}>
+                        {l10n.settings.internetSearch.keyLabel}
+                      </Text>
+                      <Text variant="labelSmall" style={styles.textDescription}>
+                        {searchProviderStore.hasKey(activeSearchProviderId)
+                          ? t(l10n.settings.internetSearch.keyIsSet, {
                               provider:
                                 activeSearchProvider?.label ??
                                 activeSearchProviderId,
                             })
-                          : t(l10n.settings.internetSearch.keyNotSet, {
-                              provider:
-                                activeSearchProvider?.label ??
+                          : searchProviderStore.isKeyOptional(
                                 activeSearchProviderId,
-                            })}
-                    </Text>
-                    {!searchHasConsent && (
-                      <Text variant="labelSmall" style={styles.textDescription}>
-                        {l10n.settings.internetSearch.consentRequired}
+                              )
+                            ? t(l10n.settings.internetSearch.keyOptional, {
+                                provider:
+                                  activeSearchProvider?.label ??
+                                  activeSearchProviderId,
+                              })
+                            : t(l10n.settings.internetSearch.keyNotSet, {
+                                provider:
+                                  activeSearchProvider?.label ??
+                                  activeSearchProviderId,
+                              })}
                       </Text>
-                    )}
+                      {!searchHasConsent && (
+                        <Text variant="labelSmall" style={styles.textDescription}>
+                          {l10n.settings.internetSearch.consentRequired}
+                        </Text>
+                      )}
+                    </View>
+                    <Button
+                      testID="search-provider-key-button"
+                      mode="outlined"
+                      disabled={!searchHasConsent}
+                      onPress={() => setShowSearchKeySheet(true)}
+                      style={styles.menuButton}>
+                      {searchProviderStore.hasKey(activeSearchProviderId)
+                        ? l10n.settings.internetSearch.updateKeyButton
+                        : l10n.settings.internetSearch.setKeyButton}
+                    </Button>
                   </View>
-                  <Button
-                    testID="search-provider-key-button"
-                    mode="outlined"
-                    disabled={!searchHasConsent}
-                    onPress={() => setShowSearchKeySheet(true)}
-                    style={styles.menuButton}>
-                    {searchProviderStore.hasKey(activeSearchProviderId)
-                      ? l10n.settings.internetSearch.updateKeyButton
-                      : l10n.settings.internetSearch.setKeyButton}
-                  </Button>
-                </View>
+                )}
 
                 {/* Result-count control */}
                 <Divider style={styles.divider} />

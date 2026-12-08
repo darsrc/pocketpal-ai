@@ -79,7 +79,11 @@ export class WebSearchEngine implements TalentEngine {
       const cached = getCachedHits(provider.id, query, maxResults);
       const key = cacheKey(provider.id, query, maxResults);
       const shared = inFlight.get(key);
-      if (cached) {
+      // A self-hosted endpoint can change while a request is in flight.
+      // Bypass the provider-ID-only cache and deduplication for SearXNG.
+      if (provider.id === 'searxng') {
+        hits = await provider.search(query, {maxResults}, ctx?.signal);
+      } else if (cached) {
         hits = cached;
       } else if (shared) {
         hits = await shared;
@@ -124,7 +128,9 @@ export class WebSearchEngine implements TalentEngine {
 
     // Cache the budgeted hits, not the raw payload — same model-visible result
     // on replay, without retaining oversized provider snippets.
-    setCachedHits(provider.id, query, maxResults, budgeted);
+    if (provider.id !== 'searxng') {
+      setCachedHits(provider.id, query, maxResults, budgeted);
+    }
     allowReadUrls(budgeted.map(h => h.url));
 
     if (__DEV__) {
